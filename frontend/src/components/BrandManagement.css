@@ -1,0 +1,361 @@
+.brand-management-page {
+  display: grid;
+  gap: 18px;
+}
+
+.brand-management-heading h1 {
+  margin: 0 0 6px;
+  color: #21352e;
+  font-size: 24px;
+}
+
+.brand-management-heading p {
+  margin: 0;
+  color: #87958f;
+  font-size: 12px;
+}
+
+.brand-management-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border: 1px solid #dcebe3;
+  border-radius: 9px;
+  background: #f0f8f3;
+  color: #367353;
+}
+
+.brand-management-info svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.brand-management-info p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.brand-management-alert {
+  padding: 11px 14px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.brand-management-alert.error {
+  background: #fff0ef;
+  color: #b42318;
+}
+
+.brand-management-alert.success {
+  background: #e9f5f0;
+  color: #27745d;
+}
+
+.brand-management-card,
+.brand-management-create {
+  border: 1px solid #e8eeea;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 2px 8px #21352e06;
+}
+
+.brand-business-picker {
+  padding: 16px 18px;
+}
+
+.brand-business-picker label,
+.brand-management-create label {
+  display: grid;
+  gap: 6px;
+  color: #6f8078;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.brand-business-picker label {
+  max-width: 460px;
+}
+
+.brand-business-picker select,
+.brand-management-create input,
+.brand-management-edit input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #dfe8e3;
+  border-radius: 7px;
+  background: #fff;
+  color: #34483e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.brand-business-picker select:focus,
+.brand-management-create input:focus,
+.brand-management-edit input:focus {
+  outline: 2px solid rgb(39 116 93 / 15%);
+  border-color: #77a58e;
+}
+
+.brand-business-context {
+  padding: 0 2px;
+  color: #52665c;
+  font-size: 12px;
+}
+
+.brand-management-create {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  padding: 18px;
+}
+
+.brand-management-create label {
+  flex: 1;
+}
+
+.brand-management-create .primary-button {
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.brand-management-card {
+  overflow: hidden;
+}
+
+.brand-management-card-heading {
+  padding: 17px 18px;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.brand-management-card-heading h2 {
+  margin: 0 0 5px;
+  color: #2a3b34;
+  font-size: 14px;
+}
+
+.brand-management-card-heading p {
+  margin: 0;
+  color: #8d9a94;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.brand-management-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.brand-management-search > svg {
+  flex: 0 0 auto;
+  color: #87958f;
+}
+
+.brand-management-search input {
+  width: min(100%, 440px);
+  flex: 1 1 360px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #dfe8e3;
+  border-radius: 7px;
+  color: #34483e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.brand-management-search input:focus {
+  outline: 2px solid rgb(39 116 93 / 15%);
+  border-color: #77a58e;
+}
+
+.brand-management-search button,
+.brand-management-icon-action {
+  display: inline-grid;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #e1e9e4;
+  border-radius: 7px;
+  background: #fff;
+  color: #61736b;
+  cursor: pointer;
+}
+
+.brand-management-search button:hover,
+.brand-management-icon-action:hover:not(:disabled) {
+  border-color: #b7c9be;
+  background: #f7faf8;
+}
+
+.brand-management-icon-action.save {
+  border-color: #cfe4d6;
+  background: #edf7f0;
+  color: #21834e;
+}
+
+.brand-management-icon-action:disabled,
+.brand-management-toggle:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.brand-management-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+
+.brand-management-item {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid #e8eeea;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 2px 6px #21352e08;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.brand-management-item:hover,
+.brand-management-item:focus-within {
+  z-index: 1;
+  transform: translateY(-2px);
+  border-color: #c9ddd1;
+  box-shadow: 0 6px 16px #21352e12;
+}
+
+.brand-management-item-heading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.brand-management-name {
+  min-width: 0;
+  color: #34483e;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.brand-management-edit,
+.brand-management-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.brand-management-edit {
+  width: 100%;
+}
+
+.brand-management-edit input {
+  flex: 1;
+  max-width: none;
+}
+
+.brand-management-actions {
+  justify-content: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid #edf1ee;
+}
+
+.brand-management-status {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.brand-management-status.active {
+  background: #e8f6ec;
+  color: #21834e;
+}
+
+.brand-management-status.inactive {
+  background: #fdeaea;
+  color: #b42318;
+}
+
+.brand-management-toggle {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.brand-management-toggle.deactivate {
+  background: #fff3ef;
+  color: #a64b3a;
+}
+
+.brand-management-toggle.activate {
+  background: #eaf6ef;
+  color: #23804d;
+}
+
+.brand-management-empty {
+  padding: 38px 18px;
+  color: #87958f;
+  font-size: 12px;
+  text-align: center;
+}
+
+.brand-management-spin {
+  animation: brand-management-spin 1s linear infinite;
+}
+
+@keyframes brand-management-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 680px) {
+  .brand-management-create {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .brand-management-create .primary-button {
+    width: 100%;
+  }
+
+  .brand-management-search {
+    flex-wrap: wrap;
+  }
+
+  .brand-management-search input {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-management-item {
+    transition: none;
+  }
+}

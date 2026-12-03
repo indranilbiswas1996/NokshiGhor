@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
 import {
   Users,
@@ -20,36 +20,15 @@ import type { Owner } from '../types/owner'
 import './OwnerManagement.css'
 import type { OwnerCreateRequest } from '../types/owner'
 import { authApi } from '../api/auth'
+import { useBranchAdminEmailLookup } from '../hooks/useBranchAdminEmailLookup'
+import { readProfilePicture } from '../utils/profilePicture'
 interface OwnerManagementProps {
   bengali?: boolean
-  openProfileRequest?: number
   onProfileUpdated?: (profile: {
     full_name: string
+    phone: string | null
     profile_picture: string | null
   }) => void
-}
-
-const MAX_PROFILE_PICTURE_BYTES = 50 * 1024
-const ACCEPTED_PROFILE_PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-
-function readProfilePicture(file: File): Promise<string> {
-  if (file.size > MAX_PROFILE_PICTURE_BYTES) {
-    return Promise.reject(new Error('Profile picture must be no larger than 50 KB.'))
-  }
-
-  if (!ACCEPTED_PROFILE_PICTURE_TYPES.includes(file.type)) {
-    return Promise.reject(new Error('Choose a JPEG, PNG, or WebP image.'))
-  }
-
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result)
-      else reject(new Error('Unable to read the selected image.'))
-    }
-    reader.onerror = () => reject(new Error('Unable to read the selected image.'))
-    reader.readAsDataURL(file)
-  })
 }
 function getErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
@@ -61,7 +40,6 @@ function getErrorMessage(error: unknown): string {
 
 export default function OwnerManagement({
   bengali = false,
-  openProfileRequest = 0,
   onProfileUpdated,
 }: OwnerManagementProps) {
   const [owners, setOwners] = useState<Owner[]>([])
@@ -69,13 +47,13 @@ export default function OwnerManagement({
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [updatingMembershipId, setUpdatingMembershipId] = useState<string | null>(null)
   const [showEditProfile, setShowEditProfile] = useState(false)
   const [profileSubmitting, setProfileSubmitting] = useState(false)
   const [profileError, setProfileError] = useState('')
-  const handledProfileRequest = useRef(0)
   const [profileData, setProfileData] = useState({
     full_name: '',
     phone: '',
@@ -88,6 +66,15 @@ export default function OwnerManagement({
     password: '',
     profile_picture: null,
   })
+  const {
+    normalizedEmail,
+    lookup,
+    lookupIsCurrent,
+    existingUser,
+    checking: emailChecking,
+    error: emailLookupError,
+    clearLookup,
+  } = useBranchAdminEmailLookup(formData.email, showCreateForm)
   const loadOwners = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true)
     else setLoading(true)
@@ -105,11 +92,37 @@ export default function OwnerManagement({
     }
   }, [])
   const handleCreateOwner = async () => {
-    if (!formData.full_name.trim() || !formData.email.trim()) {
+    const existingActiveUser =
+      lookupIsCurrent && existingUser && lookup?.is_active
+    if (lookupIsCurrent && existingUser && !lookup?.is_active) {
       setError(
         bengali
-          ? 'নাম এবং Email অবশ্যই দিতে হবে।'
-          : 'Name and Email are required.'
+          ? 'এই Email-এর Account inactive; এটি যোগ করা যাবে না।'
+          : 'This email belongs to an inactive account and cannot be added.'
+      )
+      return
+    }
+    if (!formData.email.trim()) {
+      setError(
+        bengali
+          ? 'Email অবশ্যই দিতে হবে।'
+          : 'Email is required.'
+      )
+      return
+    }
+    if (!existingActiveUser && !formData.full_name.trim()) {
+      setError(
+        bengali
+          ? 'নতুন Account-এর জন্য নাম দিতে হবে।'
+          : 'Name is required for a new account.'
+      )
+      return
+    }
+    if (!existingActiveUser && !formData.password) {
+      setError(
+        bengali
+          ? 'নতুন Account-এর জন্য Password দিতে হবে।'
+          : 'Password is required for a new account.'
       )
       return
     }
@@ -134,16 +147,28 @@ export default function OwnerManagement({
 
     setSubmitting(true)
     setError('')
+    setNotice('')
 
     try {
-      await ownerApi.createOwner({
+      const createdOwner = await ownerApi.createOwner(existingActiveUser ? {
+        email: formData.email.trim().toLowerCase(),
+        full_name: '',
+        phone: null,
+        password: null,
+        profile_picture: formData.profile_picture,
+      } : {
         ...formData,
         full_name: formData.full_name.trim(),
-        email: formData.email.trim().toLowerCase(),
+        email: normalizedEmail,
         phone: formData.phone?.trim() || null,
         password: formData.password || null,
       })
 
+      setNotice(
+        bengali
+          ? `${createdOwner.full_name} কে মালিক হিসেবে যোগ করা হয়েছে।`
+          : `${createdOwner.full_name} was added as an Owner.`
+      )
       setFormData({
         full_name: '',
         email: '',
@@ -246,6 +271,7 @@ export default function OwnerManagement({
 
       onProfileUpdated?.({
         full_name: response.profile.full_name,
+        phone: response.profile.phone,
         profile_picture: response.profile.profile_picture,
       })
       setShowEditProfile(false)
@@ -280,27 +306,6 @@ export default function OwnerManagement({
   useEffect(() => {
     void loadOwners()
   }, [loadOwners])
-
-  useEffect(() => {
-    if (
-      !openProfileRequest ||
-      openProfileRequest <= handledProfileRequest.current ||
-      !currentUserId ||
-      loading
-    ) return
-
-    const currentOwner = owners.find((owner) => owner.user_id === currentUserId)
-    if (!currentOwner) return
-
-    handledProfileRequest.current = openProfileRequest
-    setProfileData({
-      full_name: currentOwner.full_name,
-      phone: currentOwner.phone || '',
-      profile_picture: currentOwner.profile_picture,
-    })
-    setShowEditProfile(true)
-    setProfileError('')
-  }, [openProfileRequest, currentUserId, loading, owners])
 
   const activeOwners = owners.filter((owner) => owner.status === 'active').length
   const inactiveOwners = owners.length - activeOwners
@@ -342,7 +347,11 @@ export default function OwnerManagement({
           <button
             type="button"
             className="primary-button"
-            onClick={() => setShowCreateForm(!showCreateForm)}
+            onClick={() => {
+              if (showCreateForm) clearLookup()
+              else setFormData({ full_name: '', email: '', phone: '', password: '', profile_picture: null })
+              setShowCreateForm(!showCreateForm)
+            }}
           >
             <UserPlus size={16} />
             {bengali ? 'নতুন মালিক যোগ করুন' : 'Add Owner'}
@@ -365,6 +374,11 @@ export default function OwnerManagement({
           <button onClick={() => void loadOwners()}>Retry</button>
         </div>
       )}
+      {notice && (
+        <div className="owner-success-alert" role="status">
+          {notice}
+        </div>
+      )}
 
       {showCreateForm && (
         <div className="owner-create-card">
@@ -380,7 +394,10 @@ export default function OwnerManagement({
             <button
               type="button"
               className="owner-close-button"
-              onClick={() => setShowCreateForm(false)}
+              onClick={() => {
+                clearLookup()
+                setShowCreateForm(false)
+              }}
             >
               <X size={18} />
             </button>
@@ -394,42 +411,84 @@ export default function OwnerManagement({
             className="owner-create-form"
           >
             <label>
-              {bengali ? 'সম্পূর্ণ নাম *' : 'Full Name *'}
-              <input
-                type="text"
-                value={formData.full_name}
-                onChange={(event) =>
-                  setFormData({ ...formData, full_name: event.target.value })
-                }
-                placeholder="Enter full name"
-                required
-              />
-            </label>
-
-            <label>
               Email *
               <input
                 type="email"
                 value={formData.email}
-                onChange={(event) =>
-                  setFormData({ ...formData, email: event.target.value })
-                }
+                onChange={(event) => {
+                  if (existingUser) {
+                    setFormData((previous) => ({
+                      ...previous,
+                      full_name: '',
+                      phone: '',
+                      password: '',
+                    }))
+                  }
+                  setFormData((previous) => ({
+                    ...previous,
+                    email: event.target.value,
+                  }))
+                  clearLookup()
+                }}
                 placeholder="owner@example.com"
                 required
               />
             </label>
 
-            <label>
-              {bengali ? 'ফোন নম্বর' : 'Phone Number'}
-              <input
-                type="tel"
-                value={formData.phone || ''}
-                onChange={(event) =>
-                  setFormData({ ...formData, phone: event.target.value })
-                }
-                placeholder="Phone number"
-              />
-            </label>
+            {emailChecking && (
+              <p className="owner-form-hint">
+                {bengali ? 'Email যাচাই হচ্ছে...' : 'Checking email...'}
+              </p>
+            )}
+
+            {lookupIsCurrent && existingUser && lookup?.is_active && (
+              <p className="owner-form-hint">
+                {bengali
+                  ? 'এই Email-এর Active account আছে। নাম, ফোন এবং Password লাগবে না।'
+                  : 'Existing active account found. Name, phone, and password are not needed.'}
+              </p>
+            )}
+
+            {lookupIsCurrent && existingUser && !lookup?.is_active && (
+              <p className="owner-form-hint">
+                {bengali
+                  ? 'এই Email inactive Account-এর। এটি যোগ করা যাবে না।'
+                  : 'This email belongs to an inactive account and cannot be added.'}
+              </p>
+            )}
+
+            {emailLookupError && (
+              <p className="owner-form-hint">{emailLookupError}</p>
+            )}
+
+            {!existingUser && (
+              <>
+                <label>
+                  {bengali ? 'সম্পূর্ণ নাম *' : 'Full Name *'}
+                  <input
+                    type="text"
+                    value={formData.full_name}
+                    onChange={(event) =>
+                      setFormData({ ...formData, full_name: event.target.value })
+                    }
+                    placeholder="Enter full name"
+                    required
+                  />
+                </label>
+
+                <label>
+                  {bengali ? 'ফোন নম্বর' : 'Phone Number'}
+                  <input
+                    type="tel"
+                    value={formData.phone || ''}
+                    onChange={(event) =>
+                      setFormData({ ...formData, phone: event.target.value })
+                    }
+                    placeholder="Phone number"
+                  />
+                </label>
+              </>
+            )}
 
             <label>
               {bengali ? 'প্রোফাইল ছবি (ঐচ্ছিক, সর্বোচ্চ ৫০ KB)' : 'Profile Picture (Optional, max 50 KB)'}
@@ -467,29 +526,38 @@ export default function OwnerManagement({
               )}
             </label>
 
-            <label>
-              {bengali ? 'Password (নতুন User-এর জন্য)' : 'Password (for new User)'}
-              <input
-                type="password"
-                value={formData.password || ''}
-                onChange={(event) =>
-                  setFormData({ ...formData, password: event.target.value })
-                }
-                placeholder="Minimum 8 characters"
-                minLength={8}
-              />
-            </label>
+            {!existingUser && (
+              <>
+                <label>
+                  {bengali ? 'Password *' : 'Password *'}
+                  <input
+                    type="password"
+                    value={formData.password || ''}
+                    onChange={(event) =>
+                      setFormData({ ...formData, password: event.target.value })
+                    }
+                    placeholder="Minimum 8 characters"
+                    minLength={8}
+                    required
+                  />
+                </label>
 
-            <p className="owner-form-hint">
-              {bengali
-                ? 'আগে থেকে থাকা Active User-কে যোগ করলে Password ফাঁকা রাখুন।'
-                : 'Leave password blank when adding an existing active User.'}
-            </p>
+                <p className="owner-form-hint">
+                  {bengali
+                    ? 'নতুন Account-এর জন্য নাম এবং Password লাগবে।'
+                    : 'A new account requires a name and password.'}
+                </p>
+              </>
+            )}
 
             <button
               type="submit"
               className="owner-submit-button"
-              disabled={submitting}
+              disabled={
+                submitting ||
+                emailChecking ||
+                (lookupIsCurrent && existingUser && !lookup?.is_active)
+              }
             >
               {submitting
                 ? (bengali ? 'যোগ হচ্ছে...' : 'Adding...')

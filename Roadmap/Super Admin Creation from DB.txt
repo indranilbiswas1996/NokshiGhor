@@ -1,3 +1,5 @@
+python backend/scripts/bootstrap_owner.py
+python backend/scripts/bootstrap_super_admin.py
 For direct database execution, first generate an Argon2 hash using the backend’s password library. Run this in PowerShell from the project root and enter the password at the prompt:
 
 .\backend\.venv\Scripts\python.exe -c "from getpass import getpass; from pwdlib import PasswordHash; print(PasswordHash.recommended().hash(getpass('123456789012')))"
@@ -18,9 +20,9 @@ BEGIN
         status
     )
     VALUES (
-        'Gcettb Dada',
-        'gcettbdada@gmail.com',
-        '$argon2id$v=19$m=65536,t=3,p=4$7NIvl5ZbsizGGnIiPHiT6A$PscO/WkUf2CzjgzA4WJBL8z1LzGUQS4cr1iIaRJzyIE',
+        'Super Admin',
+        'superadmin@gmail.com',
+        '$argon2id$v=19$m=65536,t=3,p=4$o2L3sqOD1i1zcYwKTcFviA$97FIrPCMy1mK4/O1glK0os9zjLqmpw+tF6W6LlZ4jvc',
         'active'
     )
     RETURNING id INTO new_user_id;

@@ -13,128 +13,22 @@ npm.cmd run dev -- --host 127.0.0.1
 
 .\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --app-dir backend
 
-{
-  "email": "indranilbiswas1996@gmail.com",
-  "password": "123456789012"
-}
+From the project folder, start these in three separate PowerShell terminals:
 
-docker cp .\backend\migrations\sql\042_branch_management.sql.sql nokshighor-postgres:/tmp/042_branch_management.sql.sql
-docker exec -e PGPASSWORD="$((docker exec nokshighor-postgres printenv POSTGRES_PASSWORD) -join '')" nokshighor-postgres psql -v ON_ERROR_STOP=1 -U nokshighor_user -d nokshighor_db -f /tmp/042_branch_management.sql.sql
+-------------------------
+Start the database (Docker Desktop must be running):
+docker compose up -d postgres
+
+Start the backend:
+cd C:\xampp\htdocs\Project\NokshiGhor
+.\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --app-dir backend --host 127.0.0.1 --port 8001
+
+Start the website:
+cd frontend
+npm run dev
 
 
-$env:PGPASSWORD = (docker exec nokshighor-postgres printenv POSTGRES_PASSWORD).Trim()
-Get-Content .\backend\migrations\sql\042_branch_management.sql -Raw |
-docker exec -e "PGPASSWORD=$env:PGPASSWORD" -i nokshighor-postgres psql -U nokshighor_user -d nokshighor_db -v ON_ERROR_STOP=1 -f -
-Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 
-Owner: এক বা একাধিক।
-Branch: একাধিক।
-Branch Admin: প্রতি Branch-এ এক বা একাধিক।
-Employees: একাধিক এবং Branch অনুযায়ী assigned।
-Admin-এর access: কেবল assigned Branch।
-Owner-এর access: নিজের Business-এর সব Branch।
-Admin/Branch/Owner profile deletion: নিষিদ্ধ; প্রয়োজন হলে deactivate বা access revoke করা যাবে।
-Employees Movement ও Permission Change-এর Audit Log থাকবে।
-
-Owner Management — Development Scope
-Next Module
-Feature	Requirement
-Add Owner	নতুন Owner তৈরি/যুক্ত করা
-View Owners	Business-এর সব Owner দেখা
-Edit Owner	Owner-এর তথ্য পরিবর্তন
-Inactive Owner	Owner-কে inactive করা
-Delete Owner	Not Allowed
-
-গুরুত্বপূর্ণ Business Rules:
-1. একটি Business-এ একাধিক Owner থাকতে পারবেন।
-2. Owner নিজের Profile edit করতে পারবেন।
-3. Owner-কে কখনো permanently delete করা যাবে না।
-4. Owner inactive করা যাবে, তবে তার আগের records ও audit history থাকবে।
-5. Inactive Owner Business-এর কোনো operational কাজ করতে পারবেন না।
-6. শেষ সক্রিয় Owner-কে inactive করা যাবে না—অন্য সক্রিয় Owner নিশ্চিত করতে হবে।
-7. Owner-এর permission এবং Business-এর data isolation Backend ও Database উভয় জায়গায় enforce করতে হবে।
-
-Super Admin — Full Platform Control
-Feature	Super Admin Access
-View all Businesses	Yes
-Monitor all Business activities	Yes
-Create / Edit / Manage Business	Yes
-Manage Business Owners	Yes
-Manage Branches	Yes
-Manage Branch Admins	Yes
-Monitor Employees	Yes
-----------------------------------------------------------------------------------------------------------------------------------------
-আমাদের Frontend-এ এই feature থাকবে:
-- Business-wise Owner List
-- Owner Name, Email, Phone
-- Deactivate / Reactivate Owner
-- Add Owner
-- Edit Owner
-- কোনো Owner permanently delete করা যাবে না।
-
-পরবর্তী Development
-আমার প্রস্তাব, এবার Branch Management শুরু করা।
-
-Branch Management — Development Topics
-Completed
- 1. Branch List
-- Business-এর সব Branch দেখা
-- Branch details ও status দেখা
-- Main Branch চিহ্নিত করা
-Completed
- 2. Create Branch
-- নতুন Branch তৈরি
-- Branch Name, Code, Address, Phone, Email
-- Duplicate Name/Code validation
-Completed
- 3. Edit Branch
-- Branch information update
-- Duplicate validation
-- Audit Log
-Completed
- 4. Activate / Deactivate Branch
-- Branch Activate
-- Branch Deactivate
-- Main Branch Deactivation বন্ধ
-- Last Active Branch Deactivation বন্ধ
-- Audit Log
-Completed
- 5. Default Branch Management
-- অন্য Branch-কে Default করা
-- আগের Default Branch স্বয়ংক্রিয়ভাবে পরিবর্তন
-- এক Business-এ একটিমাত্র Default Branch
-- Inactive Branch Default করা নিষিদ্ধ
-Completed
- 6. Branch Details / Profile
-- Branch-এর সম্পূর্ণ তথ্য
-- Branch Summary
-- Branch-specific information
-Completed
- 7. Branch Admin Assignment
-- এক Branch-এ একাধিক Admin
-- Admin Assign / Reassign
-- Admin-এর Branch access নিয়ন্ত্রণ
-Completed
- 8. Employee Assignment
-- Employee-কে Branch-এ Assign
-- Employee Transfer
-- পুরোনো Branch access revoke
-- নতুন Branch access enable
-- Transfer History ও Audit Log
-Pending
- 9. Branch-wise Data Isolation
-- Branch-wise Sales
-- Branch-wise Purchase
-- Branch-wise Stock
-- Branch-wise Accounts
-- Branch-wise Reports
-- অন্য Branch-এর Data access বন্ধ
-Pending
- 10. Branch Operational Restrictions
-- Inactive Branch-এ নতুন transaction বন্ধ
-- Inactive Branch-এর existing history সংরক্ষণ
-- Branch deactivate করার আগে প্রয়োজনীয় validation
-Pending
  11. Branch-wise Dashboard & Reports
 - Branch-wise Sales Summary
 - Profit/Loss

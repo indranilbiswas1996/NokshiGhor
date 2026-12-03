@@ -26,6 +26,7 @@ class UserResponse(BaseModel):
     id: UUID
     full_name: str
     email: str
+    phone: str | None = None
     profile_picture: str | None = None
     is_super_admin: bool = False
 

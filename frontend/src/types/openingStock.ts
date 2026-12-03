@@ -1,5 +1,5 @@
 
-import type { SalesProduct, SalesWarehouse } from './sales'
+import type { SalesWarehouse } from './sales'
 
 export interface OpeningStockItemCreate {
   product_id: string
@@ -46,5 +46,19 @@ export interface OpeningStockDraftListResponse {
   drafts: OpeningStockDraft[]
 }
 
-export type OpeningStockProduct = SalesProduct
+export interface OpeningStockProduct {
+  id: string
+  product_name: string
+  sku: string | null
+  unit_id: string
+  unit_name: string
+  unit_symbol: string
+  decimal_places: number
+  purchase_price: number
+}
+
+export interface OpeningStockEligibleProductListResponse {
+  products: OpeningStockProduct[]
+}
+
 export type OpeningStockWarehouse = SalesWarehouse

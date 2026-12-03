@@ -1,12 +1,14 @@
 import apiClient from './client'
 import type {
   SaleCreateRequest,
+  SaleCheckoutRequest,
   Sale,
   SaleListResponse,
   SaleDraftResponse,
   SalesProduct,
   SalesCustomer,
   SalesWarehouse,
+  SalesPaymentMethod,
 } from '../types/sales'
 
 export const salesApi = {
@@ -50,11 +52,26 @@ export const salesApi = {
     return response.data
   },
 
+  async getSalesPaymentMethods(): Promise<SalesPaymentMethod[]> {
+    const response = await apiClient.get<SalesPaymentMethod[]>(
+      '/sales/reference/payment-methods'
+    )
+    return response.data
+  },
+
   async createSaleDraft(
     payload: SaleCreateRequest
   ): Promise<SaleDraftResponse> {
     const response = await apiClient.post<SaleDraftResponse>(
       '/sales/drafts',
+      payload
+    )
+    return response.data
+  },
+
+  async checkoutSale(payload: SaleCheckoutRequest): Promise<SaleDraftResponse> {
+    const response = await apiClient.post<SaleDraftResponse>(
+      '/sales/checkout',
       payload
     )
     return response.data

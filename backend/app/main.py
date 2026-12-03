@@ -10,6 +10,15 @@ from app.routes.owner import router as owner_router
 from fastapi.middleware.cors import CORSMiddleware
 from app.routes.branch import router as branch_router
 from app.routes.super_admin import router as super_admin_router
+from app.routes.dashboard import router as dashboard_router
+from app.routes.accounts import router as accounts_router
+from app.routes.product_units import router as product_units_router
+from app.routes.categories import router as categories_router
+from app.routes.product_variants import router as product_variants_router
+from app.routes.brands import router as brands_router
+from app.routes.products import router as products_router
+from app.routes.inventory import router as inventory_router
+from app.routes.purchases import router as purchases_router
 app = FastAPI(
     title="NokshiGhor API",
     description="Smart Electrical & Interior Business Management System",
@@ -33,6 +42,15 @@ app.include_router(tax_router)
 app.include_router(owner_router)
 app.include_router(branch_router)
 app.include_router(super_admin_router)
+app.include_router(dashboard_router)
+app.include_router(accounts_router)
+app.include_router(product_units_router)
+app.include_router(categories_router)
+app.include_router(product_variants_router)
+app.include_router(brands_router)
+app.include_router(products_router)
+app.include_router(inventory_router)
+app.include_router(purchases_router)
 @app.get("/")
 def home():
     return {

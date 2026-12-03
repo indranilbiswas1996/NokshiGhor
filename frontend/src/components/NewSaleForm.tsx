@@ -1,12 +1,14 @@
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { salesApi } from '../api/sales'
 import type {
   SalesProduct,
   SalesCustomer,
+  SaleCheckoutRequest,
   SalesWarehouse,
   SaleCreateRequest,
+  SalesPaymentMethod,
 } from '../types/sales'
 
 interface SaleLine {
@@ -23,12 +25,26 @@ interface Props {
   onCreated: () => void
 }
 
+const toDateInput = (date: Date) => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
   const [products, setProducts] = useState<SalesProduct[]>([])
   const [customers, setCustomers] = useState<SalesCustomer[]>([])
+  const [paymentMethods, setPaymentMethods] = useState<SalesPaymentMethod[]>([])
   const [warehouses, setWarehouses] = useState<SalesWarehouse[]>([])
   const [customerId, setCustomerId] = useState('')
   const [warehouseId, setWarehouseId] = useState('')
+  const [paymentMethodId, setPaymentMethodId] = useState('')
+  const [paymentAmount, setPaymentAmount] = useState('auto')
+  const [dueDate, setDueDate] = useState('')
+  const [walkInName, setWalkInName] = useState('')
+  const [walkInPhone, setWalkInPhone] = useState('')
+  const [transactionReference, setTransactionReference] = useState('')
   const [lines, setLines] = useState<SaleLine[]>([
     { id: 1, product_id: '', quantity: '1', unit_price: 0, discount_amount: '0' },
   ])
@@ -46,16 +62,23 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       setError('')
 
       try {
-        const [productData, customerData, warehouseData] = await Promise.all([
+        const [productData, customerData, warehouseData, paymentMethodData] = await Promise.all([
           salesApi.getSalesProducts(),
           salesApi.getSalesCustomers(),
           salesApi.getSalesWarehouses(),
+          salesApi.getSalesPaymentMethods(),
         ])
 
         if (ignore) return
 
         setProducts(productData)
         setCustomers(customerData)
+        setPaymentMethods(paymentMethodData)
+        setPaymentMethodId(
+          paymentMethodData.find((method) => method.method_code === 'cash')?.id
+            ?? paymentMethodData[0]?.id
+            ?? ''
+        )
         const availableWarehouses = warehouseData.filter(
           (warehouse) => !branchId || warehouse.branch_id === branchId
         )
@@ -96,28 +119,39 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
 
   const totals = useMemo(() => {
     let subtotal = 0
+    let discountTotal = 0
     let tax = 0
 
     lines.forEach((line) => {
       const product = products.find((item) => item.id === line.product_id)
       const quantity = Number(line.quantity) || 0
-      const discount = Number(line.discount_amount) || 0
+      const lineDiscount = Number(line.discount_amount) || 0
 
       if (!product || quantity <= 0) return
 
-      const gross = quantity * line.unit_price
-      const taxableAmount = Math.max(0, gross - discount)
+      const gross = Math.round(quantity * line.unit_price * 100) / 100
 
-      subtotal += taxableAmount
-      tax += taxableAmount * (product.tax_rate / 100)
+      subtotal += gross
+      discountTotal += lineDiscount
+      tax += Math.round((gross - lineDiscount) * product.tax_rate / 100 * 100) / 100
     })
 
     return {
       subtotal,
+      discount: discountTotal,
       tax,
-      total: subtotal + tax,
+      total: subtotal - discountTotal + tax,
     }
   }, [lines, products])
+
+  const selectedCustomer = customers.find((customer) => customer.id === customerId)
+  const isWalkIn = !selectedCustomer
+  const paidNow = isWalkIn
+    ? totals.total
+    : paymentAmount === 'auto'
+      ? totals.total
+      : Number(paymentAmount) || 0
+  const balanceDue = Math.max(0, totals.total - paidNow)
 
   const updateLine = (id: number, changes: Partial<SaleLine>) => {
     setLines((current) =>
@@ -154,8 +188,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     })
   }
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const handleSubmit = async (mode: 'draft' | 'checkout') => {
     setError('')
 
     if (lines.length === 0 || lines.some((line) => !line.product_id)) {
@@ -165,6 +198,16 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
 
     if (lines.some((line) => !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) {
       setError('Every item must have a quantity greater than zero.')
+      return
+    }
+
+    if (lines.some((line) => {
+      const product = products.find((item) => item.id === line.product_id)
+      return Number(line.discount_amount) > Number(line.quantity) * line.unit_price
+        || Number(line.discount_amount) < 0
+        || (product && Number(line.quantity) * line.unit_price === 0 && Number(line.discount_amount) > 0)
+    })) {
+      setError('An item discount cannot exceed its line amount.')
       return
     }
 
@@ -189,14 +232,56 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       })),
     }
 
+    if (mode === 'checkout') {
+      if (paidNow > totals.total) {
+        setError('Payment cannot exceed the invoice total.')
+        return
+      }
+      if (paidNow > 0 && !paymentMethodId) {
+        setError('Select a payment method for the amount received.')
+        return
+      }
+      if (balanceDue > 0 && !selectedCustomer) {
+        setError('Walk-in sales must be paid in full.')
+        return
+      }
+      if (balanceDue > 0 && (!selectedCustomer || selectedCustomer.credit_limit <= 0)) {
+        setError('This customer has no credit limit configured for an unpaid balance.')
+        return
+      }
+      if (balanceDue > 0 && !dueDate) {
+        setError('Set a due date for the remaining customer balance.')
+        return
+      }
+    }
+
     setSaving(true)
 
     try {
-      await salesApi.createSaleDraft(payload)
+      if (mode === 'checkout') {
+        const checkoutPayload: SaleCheckoutRequest = {
+          ...payload,
+          due_date: balanceDue > 0 ? dueDate : null,
+          walk_in_customer_name: isWalkIn ? walkInName.trim() || null : null,
+          walk_in_customer_phone: isWalkIn ? walkInPhone.trim() || null : null,
+          payment_method_id: paidNow > 0 ? paymentMethodId : null,
+          payment_amount: paymentAmount === 'auto' ? null : Number(paymentAmount) || 0,
+          transaction_reference: transactionReference.trim() || null,
+        }
+        await salesApi.checkoutSale(checkoutPayload)
+      } else {
+        await salesApi.createSaleDraft(payload)
+      }
       onCreated()
     } catch (err) {
       console.error('Sale draft creation failed:', err)
-      setError('Unable to save sale draft. Please check the details and try again.')
+      const apiError = err as { response?: { data?: { detail?: string } } }
+      setError(
+        apiError.response?.data?.detail
+          || (mode === 'checkout'
+            ? 'Unable to complete checkout. Check stock, payment, and customer credit.'
+            : 'Unable to save sale draft. Please check the details and try again.')
+      )
     } finally {
       setSaving(false)
     }
@@ -220,18 +305,29 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
 
       {error && <p className="sale-form-error" role="alert">{error}</p>}
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={(event) => {
+        event.preventDefault()
+        void handleSubmit('checkout')
+      }}>
         <div className="sale-form-grid">
           <label>
-            Customer
+            Customer type
             <select
               value={customerId}
-              onChange={(event) => setCustomerId(event.target.value)}
+              onChange={(event) => {
+                const nextCustomerId = event.target.value
+                const nextCustomer = customers.find((customer) => customer.id === nextCustomerId)
+                setCustomerId(nextCustomerId)
+                setPaymentAmount('auto')
+                const nextDueDate = new Date()
+                nextDueDate.setDate(nextDueDate.getDate() + (nextCustomer?.credit_days ?? 0))
+                setDueDate(nextCustomer ? toDateInput(nextDueDate) : '')
+              }}
             >
-              <option value="">Walk-in Customer</option>
+              <option value="">Walk-in / guest</option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
-                  {customer.customer_name}
+                  {customer.customer_type === 'business' ? 'Business' : 'Individual'}: {customer.customer_name}
                   {customer.phone ? ` (${customer.phone})` : ''}
                 </option>
               ))}
@@ -253,6 +349,26 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
             </select>
           </label>
         </div>
+
+        {selectedCustomer ? (
+          <div className="sale-customer-summary">
+            <span>{selectedCustomer.customer_type === 'business' ? 'Business customer' : 'Individual customer'}</span>
+            {selectedCustomer.gstin && <span>GSTIN: {selectedCustomer.gstin}</span>}
+            <span>Credit limit: ₹ {Number(selectedCustomer.credit_limit).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+            <span>Credit days: {selectedCustomer.credit_days}</span>
+          </div>
+        ) : (
+          <div className="sale-form-grid sale-walk-in-fields">
+            <label>
+              Receipt name <span>(optional)</span>
+              <input maxLength={200} value={walkInName} onChange={(event) => setWalkInName(event.target.value)} />
+            </label>
+            <label>
+              Receipt phone <span>(optional)</span>
+              <input type="tel" maxLength={20} value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} />
+            </label>
+          </div>
+        )}
 
         <div className="sale-items-heading">
           <h3>Sale Items</h3>
@@ -364,18 +480,69 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
 
         <div className="sale-total-box">
           <div><span>Subtotal</span><strong>₹ {totals.subtotal.toFixed(2)}</strong></div>
+          <div><span>Discount</span><strong>₹ {totals.discount.toFixed(2)}</strong></div>
           <div><span>Tax</span><strong>₹ {totals.tax.toFixed(2)}</strong></div>
+          <div><span>Amount received</span><strong>₹ {paidNow.toFixed(2)}</strong></div>
+          <div><span>Balance due</span><strong>₹ {balanceDue.toFixed(2)}</strong></div>
           <div className="sale-grand-total">
             <span>Total</span><strong>₹ {totals.total.toFixed(2)}</strong>
           </div>
+        </div>
+
+        <div className="sale-form-grid sale-payment-fields">
+          <label>
+            Amount received (₹)
+            <input
+              type="number"
+              min="0"
+              max={totals.total}
+              step="0.01"
+              value={isWalkIn ? totals.total.toFixed(2) : paymentAmount === 'auto' ? totals.total.toFixed(2) : paymentAmount}
+              readOnly={isWalkIn}
+              onChange={(event) => setPaymentAmount(event.target.value)}
+            />
+          </label>
+          <label>
+            Payment method
+            <select
+              value={paymentMethodId}
+              onChange={(event) => setPaymentMethodId(event.target.value)}
+              disabled={paidNow <= 0}
+            >
+              <option value="">Select payment method</option>
+              {paymentMethods.map((method) => (
+                <option key={method.id} value={method.id}>{method.method_name}</option>
+              ))}
+            </select>
+          </label>
+          {balanceDue > 0 && (
+            <label>
+              Due date
+              <input
+                type="date"
+                value={dueDate}
+                min={toDateInput(new Date())}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </label>
+          )}
+          {paymentMethods.find((method) => method.id === paymentMethodId)?.method_code !== 'cash' && paidNow > 0 && (
+            <label>
+              Transaction reference <span>(optional)</span>
+              <input maxLength={120} value={transactionReference} onChange={(event) => setTransactionReference(event.target.value)} />
+            </label>
+          )}
         </div>
 
         <div className="sale-form-actions">
           <button type="button" className="outline-button" onClick={onCancel}>
             Cancel
           </button>
+          <button type="button" className="outline-button" disabled={saving || products.length === 0} onClick={() => void handleSubmit('draft')}>
+            {saving ? 'Saving...' : 'Save Draft'}
+          </button>
           <button type="submit" className="primary-button" disabled={saving || products.length === 0}>
-            {saving ? 'Saving...' : 'Save as Draft'}
+            {saving ? 'Processing...' : 'Complete Sale'}
           </button>
         </div>
       </form>

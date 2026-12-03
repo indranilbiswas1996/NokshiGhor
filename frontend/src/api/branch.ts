@@ -112,6 +112,15 @@ export const branchApi = {
     )
     return response.data
   },
+  async lookupBranchAdminEmail(
+    email: string
+  ): Promise<BranchAdminEmailLookupResponse> {
+    const response = await apiClient.post<BranchAdminEmailLookupResponse>(
+      '/branches/admins/email-lookup',
+      { email }
+    )
+    return response.data
+  },
 
   async getBranchAdmins(
     branchId: string
@@ -186,10 +195,15 @@ export interface BranchAdminAssignmentResponse {
 }
 
 export interface BranchAdminCreateRequest {
-  full_name: string
+  full_name?: string | null
   email: string
-  phone: string | null
-  password: string
+  phone?: string | null
+  password?: string | null
+}
+
+export interface BranchAdminEmailLookupResponse {
+  exists: boolean
+  is_active: boolean
 }
 
 export interface BranchAdminCreateResponse {

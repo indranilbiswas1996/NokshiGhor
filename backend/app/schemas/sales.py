@@ -42,6 +42,24 @@ class SaleCreateRequest(BaseModel):
         return self
 
 
+class SaleCheckoutRequest(SaleCreateRequest):
+    walk_in_customer_name: str | None = Field(default=None, max_length=200)
+    walk_in_customer_phone: str | None = Field(default=None, max_length=20)
+    payment_method_id: UUID | None = None
+    payment_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=14, decimal_places=2
+    )
+    transaction_reference: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_checkout(self):
+        if self.payment_amount not in (None, Decimal("0")) and self.payment_method_id is None:
+            raise ValueError("A payment method is required when receiving payment")
+        if self.customer_id is None and self.payment_amount == Decimal("0"):
+            raise ValueError("Walk-in sales must be paid in full at checkout")
+        return self
+
+
 class SaleItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

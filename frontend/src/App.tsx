@@ -3,8 +3,8 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from 're
 import {
   LayoutDashboard, Package, Boxes, ShoppingCart, ShoppingBag,
   Wallet, BriefcaseBusiness, ReceiptText, Users, GitBranch, Settings,
-  Bell, Search, Menu, X, TrendingUp,
-  ArrowUpRight, CalendarDays, Plus,
+  Bell, Search, Menu, X, TrendingUp, Tags, Ruler,
+  ArrowUpRight, Plus, SlidersHorizontal, Award,
   ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2
 } from 'lucide-react'
 import './App.css'
@@ -14,14 +14,27 @@ import { salesApi } from './api/sales'
 import type { SaleListItem } from './types/sales'
 import NewSaleForm from './components/NewSaleForm'
 import SaleDetails from './components/SaleDetails'
-import OpeningStock from './components/OpeningStock'
 import OwnerManagement from './components/OwnerManagement'
 import BranchManagement from './components/BranchManagement'
 import BranchSelectionScreen from './components/BranchSelectionScreen'
 import SuperAdminManagement from './components/SuperAdminManagement'
+import BusinessTypesManagement from './components/BusinessTypesManagement'
+import ProductUnitsManagement from './components/ProductUnitsManagement'
+import CategoriesManagement from './components/CategoriesManagement'
+import ProductVariantsManagement from './components/ProductVariantsManagement'
+import ProductsManagement from './components/ProductsManagement'
+import InventoryManagement from './components/InventoryManagement'
+import PurchaseManagement from './components/PurchaseManagement'
+import BrandManagement from './components/BrandManagement'
 import { PasswordResetPage, PasswordSecurityModal, type PasswordDialogMode } from './components/PasswordSecurity'
 import { branchApi } from './api/branch'
 import type { Branch } from './api/branch'
+import TaxManagementPages from './components/TaxManagementPages'
+import DashboardDateFilter from './components/DashboardDateFilter'
+import { dashboardApi, type DashboardData } from './api/dashboard'
+import { getDashboardDatePreset, type DashboardDateRange } from './utils/dashboardDate'
+import AccountsManagement from './components/AccountsManagement'
+import ProfilePage from './components/ProfilePage'
 const navigation = [
   { title: 'Overview', bn: 'সারসংক্ষেপ', items: [
     { label: 'Dashboard', bn: 'ড্যাশবোর্ড', icon: LayoutDashboard },
@@ -39,17 +52,14 @@ const navigation = [
     { label: 'Tax Management', bn: 'ট্যাক্স', icon: ReceiptText },
     { label: 'Owner Management', bn: 'মালিক ব্যবস্থাপনা', icon: Users },
     { label: 'Branch Management', bn: 'শাখা ব্যবস্থাপনা', icon: GitBranch },
+    { label: 'Business Types', bn: 'ব্যবসার ধরন', icon: Tags },
+    { label: 'Product Units', bn: 'পণ্যের একক', icon: Ruler },
+    { label: 'Categories', bn: 'ক্যাটাগরি', icon: Tags },
+    { label: 'Product Variants', bn: 'পণ্য ভ্যারিয়েন্ট', icon: SlidersHorizontal },
+    { label: 'Brand Management', bn: 'ব্র্যান্ড ব্যবস্থাপনা', icon: Award },
   ]},
 ]
 
-const transactions = [
-  { id: 'INV-2026-1042', name: 'Rahul Electrical Works', date: '19 Nov 2026', amount: '₹ 12,450', status: 'Paid', type: 'sale' },
-  { id: 'PUR-2026-0281', name: 'Havells India Ltd.', date: '19 Nov 2026', amount: '₹ 28,600', status: 'Pending', type: 'purchase' },
-  { id: 'INV-2026-1041', name: 'Saha Interior Solutions', date: '18 Nov 2026', amount: '₹ 8,750', status: 'Paid', type: 'sale' },
-  { id: 'INV-2026-1040', name: 'Amit Kumar', date: '18 Nov 2026', amount: '₹ 3,200', status: 'Partial', type: 'sale' },
-]
-
-const chartBars = [38, 55, 43, 68, 49, 76, 57, 88, 65, 72, 52, 94]
 const themes = [
   { name: 'Dusty Rose', color: '#A8797D', sidebar: '#49343B' },
   { name: 'Sage Green', color: '#8DA995', sidebar: '#30483F' },
@@ -89,6 +99,43 @@ const defaultBusinessSettings: BusinessSettings = {
   gstin: '',
   invoiceFooter: 'Thank you for your business!',
 }
+
+function formatCurrency(value: number): string {
+  return `₹ ${Number(value).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+function formatCompactCurrency(value: number): string {
+  const amount = Number(value) || 0
+  const absoluteAmount = Math.abs(amount)
+  if (absoluteAmount >= 10000000) return `₹ ${(amount / 10000000).toFixed(1)}Cr`
+  if (absoluteAmount >= 100000) return `₹ ${(amount / 100000).toFixed(1)}L`
+  if (absoluteAmount >= 1000) return `₹ ${(amount / 1000).toFixed(0)}K`
+  return `₹ ${Math.round(amount).toLocaleString('en-IN')}`
+}
+
+function formatDashboardDate(value: string, bengali: boolean): string {
+  return new Date(`${value}T00:00:00`).toLocaleDateString(
+    bengali ? 'bn-BD' : 'en-GB',
+    { day: 'numeric', month: 'short', year: 'numeric' },
+  )
+}
+
+function formatBusinessType(value: string): string {
+  const businessTypeNames: Record<string, string> = {
+    both: 'Electrical & Interior',
+    computer: 'Computer',
+    electrical: 'Electrical',
+    interior: 'Interior',
+    other: 'Other',
+  }
+  const normalizedValue = value.trim().toLowerCase()
+  return businessTypeNames[normalizedValue]
+    ?? normalizedValue.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
 function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -97,7 +144,6 @@ function App() {
   const [isCreatingSale, setIsCreatingSale] = useState(false)
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null)
   const [salesRefreshKey, setSalesRefreshKey] = useState(0)
-  const [isCreatingOpeningStock, setIsCreatingOpeningStock] = useState(false)
   const [showSuperAdminBeforeBusiness, setShowSuperAdminBeforeBusiness] = useState(false)
   const [showBusinessSelection, setShowBusinessSelection] = useState(false)
   const [branchSelectionRequired, setBranchSelectionRequired] = useState(false)
@@ -175,18 +221,42 @@ function App() {
 const [authenticatedBusiness, setAuthenticatedBusiness] =
 useState<Business | null>(null)
 const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null)
-const [profileOpenRequest, setProfileOpenRequest] = useState(0)
+const [accessibleBusinesses, setAccessibleBusinesses] =
+useState<Business[] | null>(null)
+const [businessListError, setBusinessListError] = useState('')
 const [accessibleBranches, setAccessibleBranches] = useState<Branch[]>([])
 const [branchListLoading, setBranchListLoading] = useState(false)
 const [branchSelectionLoaded, setBranchSelectionLoaded] = useState(false)
 const [branchListError, setBranchListError] = useState('')
 const [selectedBranchId, setSelectedBranchId] = useState('all')
+const [dashboardPeriod, setDashboardPeriod] = useState<DashboardDateRange>(
+  () => getDashboardDatePreset('this_month'),
+)
+const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
+const [dashboardLoading, setDashboardLoading] = useState(false)
+const [dashboardError, setDashboardError] = useState('')
 
 const handleAuthenticated = useCallback((business: Business) => {
   setShowSuperAdminBeforeBusiness(false)
   setShowBusinessSelection(false)
+  setActivePage('Dashboard')
   setAuthenticatedBusiness(business)
   setBranchSelectionRequired(true)
+}, [])
+
+const handleBusinessTypeNameUpdated = useCallback((code: string, name: string) => {
+  setAuthenticatedBusiness((current) =>
+    current?.business_type === code
+      ? { ...current, business_type_name: name }
+      : current,
+  )
+  setAccessibleBusinesses((current) =>
+    current?.map((business) =>
+      business.business_type === code
+        ? { ...business, business_type_name: name }
+        : business,
+    ) ?? null,
+  )
 }, [])
 
 useEffect(() => {
@@ -209,6 +279,26 @@ useEffect(() => {
     current = false
   }
 }, [authenticatedBusiness])
+
+useEffect(() => {
+  if (!authenticatedBusiness) return
+
+  let current = true
+  void authApi.getBusinesses()
+    .then(({ businesses }) => {
+      if (current) setAccessibleBusinesses(businesses)
+    })
+    .catch((error) => {
+      if (current) {
+        console.error('Unable to load businesses for switching:', error)
+        setBusinessListError('Unable to load available businesses.')
+      }
+    })
+
+  return () => {
+    current = false
+  }
+}, [authenticatedBusiness?.id])
 
 useEffect(() => {
   if (!authenticatedBusiness) {
@@ -270,17 +360,31 @@ useEffect(() => {
   )
 }, [authenticatedBusiness?.id, branchSelectionLoaded, selectedBranchId])
 
-const openOwnerProfile = () => {
+const openProfilePage = () => {
   setProfileMenuOpen(false)
-  setActivePage('Owner Management')
-  setProfileOpenRequest((request) => request + 1)
+  setActivePage('Profile')
 }
 
 const handleProfileUpdated = (profile: {
   full_name: string
+  phone?: string | null
   profile_picture: string | null
 }) => {
-  setAuthenticatedUser((user) => user ? { ...user, ...profile } : user)
+  setAuthenticatedUser((user) => user ? {
+    ...user,
+    ...profile,
+    ...(profile.phone === undefined ? {} : { phone: profile.phone }),
+  } : user)
+}
+
+const openBusinessSelection = () => {
+  setBranchMenuOpen(false)
+  setMobileOpen(false)
+  setBranchSelectionRequired(false)
+  setAuthenticatedBusiness(null)
+  setAccessibleBusinesses(null)
+  setBusinessListError('')
+  setShowBusinessSelection(true)
 }
 
 const handleLogout = async () => {
@@ -295,6 +399,8 @@ const handleLogout = async () => {
       )
     }
     setAuthenticatedBusiness(null)
+    setAccessibleBusinesses(null)
+    setBusinessListError('')
   }
 }
 useEffect(() => {
@@ -366,6 +472,42 @@ useEffect(() => {
   const [salesLoading, setSalesLoading] = useState(false)
   const [salesError, setSalesError] = useState('')
   const [salesTotal, setSalesTotal] = useState(0)
+
+  useEffect(() => {
+    if (activePage !== 'Dashboard' || !authenticatedBusiness) return
+
+    let ignore = false
+    setDashboardLoading(true)
+    setDashboardError('')
+
+    void dashboardApi.getSummary(
+      dashboardPeriod,
+      selectedBranchId === 'all' ? null : selectedBranchId,
+    )
+      .then((data) => {
+        if (!ignore) setDashboardData(data)
+      })
+      .catch((error) => {
+        if (!ignore) {
+          setDashboardData(null)
+          setDashboardError('Unable to load dashboard data. Please try again.')
+          console.error('Dashboard loading failed:', error)
+        }
+      })
+      .finally(() => {
+        if (!ignore) setDashboardLoading(false)
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [
+    activePage,
+    authenticatedBusiness?.id,
+    dashboardPeriod,
+    salesRefreshKey,
+    selectedBranchId,
+  ])
   const pageNames: Record<string, string> = {
     Dashboard: 'ড্যাশবোর্ড',
     Products: 'পণ্য',
@@ -377,16 +519,62 @@ useEffect(() => {
     Projects: 'প্রজেক্ট',
     'Tax Management': 'ট্যাক্স ব্যবস্থাপনা',
     Settings: 'সেটিংস',
+    Profile: 'প্রোফাইল',
     'Owner Management': 'মালিক ব্যবস্থাপনা',
     'Branch Management': 'শাখা ব্যবস্থাপনা',
+    'Business Types': 'ব্যবসার ধরন',
+    'Product Units': 'পণ্যের একক',
+    Categories: 'ক্যাটাগরি',
+    'Product Variants': 'পণ্য ভ্যারিয়েন্ট',
+    'Brand Management': 'ব্র্যান্ড ব্যবস্থাপনা',
   }
 
+  const dashboardSummary = dashboardData?.summary
+  const canViewDashboardProfit = authenticatedUser?.is_super_admin === true
+    || authenticatedBusiness?.role_name.trim().toLowerCase() === 'owner'
   const stats = [
-    { label: bengali ? 'আজকের বিক্রয়' : "Today's Sales", value: '₹ 24,580', change: '+12.8%', up: true, icon: ShoppingBag, color: 'green', note: bengali ? 'গতকালের তুলনায়' : 'vs yesterday' },
-    { label: bengali ? 'মোট ক্রয়' : 'Total Purchase', value: '₹ 18,250', change: '+8.2%', up: true, icon: ShoppingCart, color: 'blue', note: bengali ? 'গতকালের তুলনায়' : 'vs yesterday' },
-    { label: bengali ? 'স্টক মূল্য' : 'Stock Value', value: '₹ 8.42L', change: '4.5%', up: true, icon: Boxes, color: 'purple', note: bengali ? 'মোট পণ্যের মূল্য' : 'total inventory value' },
-    { label: bengali ? 'আজকের লাভ' : "Today's Profit", value: '₹ 6,330', change: '+15.3%', up: true, icon: TrendingUp, color: 'orange', note: bengali ? 'গতকালের তুলনায়' : 'vs yesterday' },
+    {
+      label: bengali ? 'নির্বাচিত সময়ের বিক্রয়' : 'Sales in selected period',
+      value: dashboardSummary ? formatCurrency(dashboardSummary.sales_total) : dashboardLoading ? '…' : '—',
+      change: dashboardSummary?.sales_change_percent ?? null,
+      icon: ShoppingBag,
+      color: 'green',
+      note: bengali ? 'আগের সমান সময়ের তুলনায়' : 'vs previous period',
+    },
+    {
+      label: bengali ? 'নির্বাচিত সময়ের ক্রয়' : 'Purchases in selected period',
+      value: dashboardSummary ? formatCurrency(dashboardSummary.purchases_total) : dashboardLoading ? '…' : '—',
+      change: dashboardSummary?.purchases_change_percent ?? null,
+      icon: ShoppingCart,
+      color: 'blue',
+      note: bengali ? 'আগের সমান সময়ের তুলনায়' : 'vs previous period',
+    },
+    {
+      label: bengali ? 'বর্তমান স্টক মূল্য' : 'Current stock value',
+      value: dashboardSummary ? formatCurrency(dashboardSummary.stock_value) : dashboardLoading ? '…' : '—',
+      change: null,
+      icon: Boxes,
+      color: 'purple',
+      note: bengali ? 'ক্রয় মূল্যে' : 'at purchase cost',
+    },
+    {
+      label: bengali ? 'আনুমানিক মোট লাভ' : 'Estimated gross profit',
+      value: dashboardSummary?.gross_profit != null
+        ? formatCurrency(dashboardSummary.gross_profit)
+        : dashboardLoading ? '…' : '—',
+      change: dashboardSummary?.gross_profit_change_percent ?? null,
+      icon: TrendingUp,
+      color: 'orange',
+      note: bengali ? 'আগের সমান সময়ের তুলনায়' : 'vs previous period',
+      profitOnly: true,
+    },
   ]
+  const visibleStats = canViewDashboardProfit
+    ? stats
+    : stats.filter((stat) => !('profitOnly' in stat && stat.profitOnly))
+  const salesSeries = dashboardData?.sales_series ?? []
+  const maxSalesAmount = Math.max(...salesSeries.map((point) => point.amount), 0)
+  const salesLabelInterval = Math.max(1, Math.ceil(salesSeries.length / 8))
   const profileInitials = (authenticatedUser?.full_name || 'OW')
     .trim()
     .split(/\s+/)
@@ -397,6 +585,33 @@ useEffect(() => {
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
   const isBusinessOwner = authenticatedBusiness?.role_name.trim().toLowerCase() === 'owner'
+  const isSuperAdmin = authenticatedUser?.is_super_admin === true
+  const activeBusinessRole = authenticatedBusiness?.role_name.trim().toLowerCase()
+  const canViewSalesProfit = isSuperAdmin || activeBusinessRole === 'owner'
+  const canViewProductUnits = isSuperAdmin
+    || activeBusinessRole === 'owner'
+    || activeBusinessRole === 'admin'
+    || activeBusinessRole === 'branch admin'
+  const canViewCategories = isSuperAdmin
+    || activeBusinessRole === 'owner'
+    || activeBusinessRole === 'branch admin'
+  const canViewProductVariants = isSuperAdmin
+    || activeBusinessRole === 'owner'
+    || activeBusinessRole === 'branch admin'
+  const canViewBrandManagement = isSuperAdmin
+    || activeBusinessRole === 'owner'
+    || activeBusinessRole === 'branch admin'
+  const canViewProducts = isSuperAdmin
+    || activeBusinessRole === 'owner'
+    || activeBusinessRole === 'branch admin'
+  const canViewPurchases = canViewProducts
+  const canManageBrandManagement = isSuperAdmin || activeBusinessRole === 'owner'
+  const canManageProducts = isSuperAdmin || activeBusinessRole === 'owner'
+  const canManagePurchases = canManageProducts
+  const canManageBusinessAdministration = Boolean(authenticatedBusiness)
+    && (isBusinessOwner || isSuperAdmin)
+  const showSeparateBusinessAssignments = ['owner', 'admin', 'branch admin']
+    .includes(authenticatedBusiness?.role_name.trim().toLowerCase() ?? '')
   const canManageBranding = authenticatedUser?.is_super_admin === true
 if (passwordResetToken) {
   return (
@@ -417,11 +632,7 @@ if (authenticatedBusiness && branchSelectionRequired) {
       branches={accessibleBranches}
       loading={branchListLoading || !branchSelectionLoaded}
       error={branchListError}
-      onBack={() => {
-        setBranchSelectionRequired(false)
-        setAuthenticatedBusiness(null)
-        setShowBusinessSelection(true)
-      }}
+      onBack={openBusinessSelection}
       onSelect={(branchId) => {
         setSelectedBranchId(branchId)
         sessionStorage.setItem(
@@ -493,7 +704,7 @@ if (!authenticatedBusiness) {
             <ChevronDown size={16} />
           </button>
           {branchMenuOpen && (
-            <div className="branch-switch-menu" role="menu" aria-label="Select branch">
+            <div className="branch-switch-menu" role="menu" aria-label="Select branch or business">
               <button
                 type="button"
                 role="menuitemradio"
@@ -520,23 +731,57 @@ if (!authenticatedBusiness) {
                     setMobileOpen(false)
                   }}
                 >
-                  {branch.branch_name} ({branch.is_active ? 'Active' : 'Inactive'})
+                  <span className="branch-switch-name">{branch.branch_name}</span>
+                  <span
+                    className={`branch-switch-status ${branch.is_active ? 'active' : 'inactive'}`}
+                  >
+                    {branch.is_active ? 'Active' : 'Inactive'}
+                  </span>
                 </button>
               ))}
               {!branchListLoading && accessibleBranches.length === 0 && (
                 <span className="branch-switch-empty">No accessible branches</span>
+              )}
+              {businessListError && (
+                <span className="branch-switch-empty" role="alert">
+                  {businessListError}
+                </span>
               )}
             </div>
           )}
         </div>
 
         <nav className="side-navigation">
+          {(accessibleBusinesses?.length || 0) > 1 && (
+            <button
+              type="button"
+              className="nav-item"
+              onClick={openBusinessSelection}
+              title="Switch Business"
+              aria-label="Switch Business"
+            >
+              <Building2 size={19} strokeWidth={1.8} />
+              <span>Switch Business</span>
+            </button>
+          )}
           {navigation.map((group) => {
-            const visibleItems = group.items.filter(
-              (item) =>
-                isBusinessOwner ||
-                !['Owner Management', 'Branch Management'].includes(item.label)
-            )
+            const canViewBusinessTax = authenticatedUser?.is_super_admin === true || Boolean(authenticatedBusiness)
+            const visibleItems = group.items.filter((item) => {
+              if (item.label === 'Owner Management' || item.label === 'Branch Management') {
+                return canManageBusinessAdministration
+              }
+              if (item.label === 'Accounts') return canManageBusinessAdministration
+              if (item.label === 'Tax Management') return canViewBusinessTax
+              if (item.label === 'Business Types') return isSuperAdmin
+              if (item.label === 'Product Units') return canViewProductUnits
+              if (item.label === 'Categories') return canViewCategories
+              if (item.label === 'Product Variants') return canViewProductVariants
+              if (item.label === 'Brand Management') return canViewBrandManagement
+              if (item.label === 'Products') return canViewProducts
+              if (item.label === 'Inventory') return canViewProducts
+              if (item.label === 'Purchase') return canViewPurchases
+              return true
+            })
             if (visibleItems.length === 0) return null
 
             return (
@@ -608,7 +853,7 @@ if (!authenticatedBusiness) {
             </button>
             {profileMenuOpen && (
               <div className="sidebar-profile-menu" role="menu" aria-label="Profile actions">
-                <button type="button" role="menuitem" onClick={openOwnerProfile}>Edit Profile</button>
+                <button type="button" role="menuitem" onClick={openProfilePage}>Profile</button>
                 <button
                   type="button"
                   role="menuitem"
@@ -707,13 +952,26 @@ if (!authenticatedBusiness) {
             )}
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="primary-button topbar-new-sale"
+              onClick={() => {
+                setActivePage('Sales & POS')
+                setIsCreatingSale(true)
+              }}
+              title={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+              aria-label={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+            >
+              <Plus size={17} />
+              <span>{bengali ? 'নতুন বিক্রয়' : 'New Sale'}</span>
+            </button>
             <div className="search-box"><Search size={17} /><input placeholder={bengali ? 'খুঁজুন...' : 'Search anything...'} /></div>
             <button className="icon-button language-button" onClick={() => setLanguage(bengali ? 'en' : 'bn')} title="Change language"><Languages size={19} /><span>{bengali ? 'EN' : 'বাংলা'}</span></button>
             <button className="icon-button notification-button" aria-label="Notifications"><Bell size={19} /><i /></button>
             <button
               type="button"
               className="topbar-avatar"
-              onClick={openOwnerProfile}
+              onClick={openProfilePage}
               aria-label="Open profile"
               title="Open profile"
             >
@@ -733,24 +991,34 @@ if (!authenticatedBusiness) {
         </header>
 
         <div className={`page-content ${activePage === 'Settings' ? 'settings-page-active' : ''}`}>
-          <section className="welcome-row">
-            <div>
-              <div className="eyebrow">{bengali ? 'আপনার ব্যবসার এক নজরে চিত্র' : 'YOUR BUSINESS AT A GLANCE'}</div>
-              <h1>{bengali ? `স্বাগতম, Business Owner!` : 'Welcome back, Business Owner!'} <span>👋</span></h1>
-              <p>{bengali ? 'আজ আপনার ব্যবসার কার্যক্রমের সারসংক্ষেপ এখানে দেখুন।' : "Here's what's happening with your business today."}</p>
-            </div>
-            <div className="welcome-actions">
-              <button className="outline-button"><CalendarDays size={17} /> 19 Nov 2026 <ChevronDown size={15} /></button>
-              <button className="primary-button" onClick={() => {
-                setActivePage('Sales & POS')
-                setIsCreatingSale(true)
-              }}><Plus size={18} /> {bengali ? 'নতুন বিক্রয়' : 'New Sale'}</button>
-            </div>
-          </section>
+          {activePage === 'Dashboard' && (
+            <section className="welcome-row">
+              <div>
+                <div className="eyebrow">{bengali ? 'আপনার ব্যবসার এক নজরে চিত্র' : 'YOUR BUSINESS AT A GLANCE'}</div>
+                <h1>{bengali ? `স্বাগতম, Business Owner!` : 'Welcome back, Business Owner!'} <span>👋</span></h1>
+                <p>{bengali ? 'নির্বাচিত সময়ে আপনার ব্যবসার সারসংক্ষেপ এখানে দেখুন।' : "Here's what's happening in your business during the selected period."}</p>
+              </div>
+              <div className="welcome-actions">
+                <DashboardDateFilter
+                  period={dashboardPeriod}
+                  bengali={bengali}
+                  onApply={setDashboardPeriod}
+                />
+              </div>
+            </section>
+          )}
+          {activePage === 'Dashboard' && dashboardError && (
+            <div className="page-notice" role="alert">{dashboardError}</div>
+          )}
           {activePage !== 'Dashboard' &&
             activePage !== 'Sales & POS' &&
             activePage !== 'Inventory' &&
-            activePage !== 'Owner Management' && activePage !== 'Branch Management' && (
+            activePage !== 'Purchase' &&
+            activePage !== 'Owner Management' && activePage !== 'Branch Management' &&
+            activePage !== 'Tax Management' && activePage !== 'Accounts' &&
+            activePage !== 'Profile' && activePage !== 'Business Types' &&
+            activePage !== 'Product Units' && activePage !== 'Categories' &&
+            activePage !== 'Product Variants' && activePage !== 'Brand Management' && (
               <div className="page-notice">
                 <strong>{bengali ? pageNames[activePage] : activePage}</strong>
                 <span>
@@ -760,46 +1028,103 @@ if (!authenticatedBusiness) {
                 </span>
               </div>
             )}
-          {activePage === 'Owner Management' && isBusinessOwner && (
-            <OwnerManagement
+          {activePage === 'Tax Management' && (authenticatedUser?.is_super_admin === true || Boolean(authenticatedBusiness)) && (
+            <TaxManagementPages
               bengali={bengali}
-              openProfileRequest={profileOpenRequest}
+              businessId={authenticatedBusiness?.id || null}
+              canManage={authenticatedUser?.is_super_admin === true}
+              showSeparateBusinessAssignments={showSeparateBusinessAssignments}
+            />
+          )}
+          {activePage === 'Accounts' && canManageBusinessAdministration && (
+            <AccountsManagement
+              bengali={bengali}
+              businessId={authenticatedBusiness.id}
+              isSuperAdmin={isSuperAdmin}
+            />
+          )}
+          {activePage === 'Profile' && authenticatedBusiness && (
+            <ProfilePage
+              bengali={bengali}
+              user={authenticatedUser}
+              business={authenticatedBusiness}
               onProfileUpdated={handleProfileUpdated}
             />
           )}
-          {activePage === 'Branch Management' && isBusinessOwner && (
-            <BranchManagement bengali={bengali} />
+          {activePage === 'Owner Management' && canManageBusinessAdministration && (
+            <OwnerManagement
+              bengali={bengali}
+              onProfileUpdated={handleProfileUpdated}
+            />
+          )}
+          {activePage === 'Branch Management' && canManageBusinessAdministration && (
+            <BranchManagement
+              bengali={bengali}
+              isSuperAdmin={isSuperAdmin && !isBusinessOwner}
+            />
           )}
           {activePage === 'Super Admin' && authenticatedUser?.is_super_admin && (
             <SuperAdminManagement onClose={() => setActivePage('Dashboard')} />
           )}
-          {activePage === 'Inventory' && !isCreatingOpeningStock && (
-            <section className="panel transactions-panel">
-              <div className="panel-header">
-                <div>
-                  <h2>{bengali ? 'ইনভেন্টরি ব্যবস্থাপনা' : 'Inventory Management'}</h2>
-                  <p>
-                    {bengali
-                      ? 'প্রাথমিক স্টক তৈরি ও পরিচালনা করুন'
-                      : 'Create and manage your opening stock'}
-                  </p>
-                </div>
-                <button
-                  className="primary-button"
-                  onClick={() => setIsCreatingOpeningStock(true)}
-                >
-                  <Plus size={18} />
-                  {bengali ? 'প্রাথমিক স্টক যোগ করুন' : 'Add Opening Stock'}
-                </button>
-              </div>
-            </section>
+          {activePage === 'Business Types' && isSuperAdmin && (
+            <BusinessTypesManagement
+              bengali={bengali}
+              onBusinessTypeNameUpdated={handleBusinessTypeNameUpdated}
+            />
           )}
-
-          {activePage === 'Inventory' && isCreatingOpeningStock && (
-            <OpeningStock
+          {activePage === 'Product Units' && canViewProductUnits && (
+            <ProductUnitsManagement
+              bengali={bengali}
+              canManage={isSuperAdmin}
+            />
+          )}
+          {activePage === 'Categories' && canViewCategories && (
+            <CategoriesManagement
+              key={isSuperAdmin ? 'super-admin' : `${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole}`}
+              bengali={bengali}
+              canManage={isSuperAdmin}
+              businessId={authenticatedBusiness?.id ?? null}
+            />
+          )}
+          {activePage === 'Product Variants' && canViewProductVariants && (
+            <ProductVariantsManagement
+              key={isSuperAdmin ? 'super-admin' : `${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole}`}
+              bengali={bengali}
+              canManage={isSuperAdmin}
+              businessId={authenticatedBusiness?.id ?? null}
+            />
+          )}
+          {activePage === 'Brand Management' && canViewBrandManagement && (
+            <BrandManagement
+              key={isSuperAdmin ? 'super-admin' : `${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole}`}
+              bengali={bengali}
+              canManage={canManageBrandManagement}
+              canSelectBusiness={isSuperAdmin}
+              businessId={authenticatedBusiness?.id ?? null}
+            />
+          )}
+          {activePage === 'Products' && canViewProducts && (
+            <ProductsManagement
+              key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
+              bengali={bengali}
+              canManage={canManageProducts}
+              businessId={authenticatedBusiness?.id ?? null}
+            />
+          )}
+          {activePage === 'Inventory' && canViewProducts && (
+            <InventoryManagement
+              key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
-              onCancel={() => setIsCreatingOpeningStock(false)}
-              onCompleted={() => setIsCreatingOpeningStock(false)}
+              bengali={bengali}
+              canManageStock={canManageProducts}
+            />
+          )}
+          {activePage === 'Purchase' && canViewPurchases && (
+            <PurchaseManagement
+              key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
+              branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              bengali={bengali}
+              canManage={canManagePurchases}
             />
           )}
 
@@ -834,6 +1159,7 @@ if (!authenticatedBusiness) {
                         <th>AMOUNT</th>
                         <th>STATUS</th>
                         <th>PAYMENT</th>
+                        {canViewSalesProfit && <th>PROFIT</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -861,6 +1187,16 @@ if (!authenticatedBusiness) {
                             </span>
                           </td>
                           <td>{sale.payment_status}</td>
+                          {canViewSalesProfit && (
+                            <td className="sales-profit-cell">
+                              {sale.gross_profit == null
+                                ? '\u2014'
+                                : `₹ ${Number(sale.gross_profit).toLocaleString('en-IN', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}`}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -873,6 +1209,7 @@ if (!authenticatedBusiness) {
             <SaleDetails
               saleId={selectedSaleId}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              canViewProfit={isSuperAdmin || activeBusinessRole === 'owner'}
               onBack={() => setSelectedSaleId(null)}
             />
           )}
@@ -888,13 +1225,26 @@ if (!authenticatedBusiness) {
           )}
           {activePage === 'Dashboard' && (
             <section className="stats-grid">
-            {stats.map((stat) => {
+            {visibleStats.map((stat) => {
               const Icon = stat.icon
               return (
                 <article className="stat-card" key={stat.label}>
                   <div className="stat-top"><span>{stat.label}</span><div className={`stat-icon ${stat.color}`}><Icon size={19} /></div></div>
                   <div className="stat-value">{stat.value}</div>
-                  <div className="stat-bottom"><span className="trend-positive"><TrendingUp size={14} /> {stat.change}</span><span>{stat.note}</span></div>
+                  <div className="stat-bottom">
+                    <span className={
+                      stat.change === null
+                        ? 'trend-neutral'
+                        : stat.change < 0
+                          ? 'trend-negative'
+                          : 'trend-positive'
+                    }>
+                      {stat.change === null
+                        ? '—'
+                        : <>{stat.change >= 0 ? '+' : ''}{stat.change.toFixed(1)}%</>}
+                    </span>
+                    <span>{stat.note}</span>
+                  </div>
                 </article>
               )
             })}
@@ -904,28 +1254,74 @@ if (!authenticatedBusiness) {
           <section className="dashboard-grid">
             <article className="panel sales-panel">
               <div className="panel-header">
-                <div><h2>{bengali ? 'বিক্রয়ের পরিসংখ্যান' : 'Sales Overview'}</h2><p>{bengali ? 'বিক্রয়ের সাম্প্রতিক প্রবণতা' : 'Your sales performance over time'}</p></div>
-                <button className="select-button">{bengali ? 'এই বছর' : 'This year'} <ChevronDown size={15} /></button>
+                <div><h2>{bengali ? 'বিক্রয়ের পরিসংখ্যান' : 'Sales Overview'}</h2><p>{bengali ? 'নির্বাচিত সময়ের বিক্রয়' : 'Sales during the selected period'}</p></div>
+                <span className="select-button">{bengali ? 'নির্বাচিত সময়' : 'Selected period'}</span>
               </div>
-              <div className="chart-summary"><strong>₹ 4,82,650</strong><span className="trend-positive"><ArrowUpRight size={16} /> 18.6%</span><small>{bengali ? 'গত বছরের তুলনায়' : 'vs last year'}</small></div>
+              <div className="chart-summary">
+                <strong>{dashboardSummary ? formatCurrency(dashboardSummary.sales_total) : dashboardLoading ? '…' : '—'}</strong>
+                {dashboardSummary?.sales_change_percent !== null && dashboardSummary?.sales_change_percent !== undefined && (
+                  <span className={dashboardSummary.sales_change_percent < 0 ? 'trend-negative' : 'trend-positive'}>
+                    <ArrowUpRight size={16} /> {dashboardSummary.sales_change_percent >= 0 ? '+' : ''}{dashboardSummary.sales_change_percent.toFixed(1)}%
+                  </span>
+                )}
+                <small>{bengali ? 'আগের সমান সময়ের তুলনায়' : 'vs previous period'}</small>
+              </div>
               <div className="chart">
-                <div className="chart-y-labels"><span>₹1.0L</span><span>₹75K</span><span>₹50K</span><span>₹25K</span><span>₹0</span></div>
+                <div className="chart-y-labels">
+                  {[1, 0.75, 0.5, 0.25, 0].map((ratio) => (
+                    <span key={ratio}>{formatCompactCurrency(maxSalesAmount * ratio)}</span>
+                  ))}
+                </div>
                 <div className="chart-plot">
                   <div className="chart-gridlines"><i /><i /><i /><i /><i /></div>
-                  <div className="chart-bars">{chartBars.map((height, index) => <div className="bar-column" key={index}><div className={`chart-bar ${index === 11 ? 'highlight' : ''}`} style={{ height: `${height}%` }} /></div>)}</div>
-                  <div className="chart-x-labels">{['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(month => <span key={month}>{month}</span>)}</div>
+                  <div className="chart-bars">
+                    {salesSeries.map((point, index) => {
+                      const height = maxSalesAmount > 0
+                        ? Math.max(0, point.amount) / maxSalesAmount * 100
+                        : 0
+                      return (
+                        <div className="bar-column" key={`${point.label}-${index}`}>
+                          <div
+                            className={`chart-bar ${index === salesSeries.length - 1 ? 'highlight' : ''}`}
+                            style={{ height: `${height}%` }}
+                            title={`${point.label}: ${formatCurrency(point.amount)}`}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <div className="chart-x-labels">
+                    {salesSeries.map((point, index) => (
+                      <span key={`${point.label}-${index}`}>
+                        {index % salesLabelInterval === 0 || index === salesSeries.length - 1
+                          ? point.label
+                          : ''}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </article>
 
             <article className="panel stock-panel">
-              <div className="panel-header"><div><h2>{bengali ? 'স্টকের অবস্থা' : 'Stock Summary'}</h2><p>{bengali ? 'বর্তমান ইনভেন্টরি' : 'Current inventory status'}</p></div><button className="more-button">•••</button></div>
-              <div className="stock-total"><strong>1,248</strong><span>{bengali ? 'মোট পণ্য' : 'Total products'}</span></div>
-              <div className="stock-progress"><div className="stock-good" /><div className="stock-low" /><div className="stock-out" /></div>
+              <div className="panel-header"><div><h2>{bengali ? 'স্টকের অবস্থা' : 'Stock Summary'}</h2><p>{bengali ? 'বর্তমান ইনভেন্টরি' : 'Current inventory status'}</p></div></div>
+              <div className="stock-total">
+                <strong>{dashboardSummary?.product_count.toLocaleString('en-IN') ?? (dashboardLoading ? '…' : '—')}</strong>
+                <span>{bengali ? 'স্টক ট্র্যাক করা পণ্য' : 'tracked products'}</span>
+              </div>
+              <div className="stock-progress">
+                <div className="stock-good" style={{ flex: dashboardSummary?.in_stock_count ?? 0 }} />
+                <div className="stock-low" style={{ flex: dashboardSummary?.low_stock_count ?? 0 }} />
+                <div className="stock-out" style={{ flex: dashboardSummary?.out_of_stock_count ?? 0 }} />
+              </div>
               <div className="stock-legend">
-                <div><i className="dot green-dot" /><span>{bengali ? 'পর্যাপ্ত স্টক' : 'In stock'}</span><strong>1,082</strong></div>
-                <div><i className="dot orange-dot" /><span>{bengali ? 'কম স্টক' : 'Low stock'}</span><strong>126</strong></div>
-                <div><i className="dot red-dot" /><span>{bengali ? 'স্টক শেষ' : 'Out of stock'}</span><strong>40</strong></div>
+                <div><i className="dot green-dot" /><span>{bengali ? 'পর্যাপ্ত স্টক' : 'In stock'}</span><strong>{dashboardSummary?.in_stock_count.toLocaleString('en-IN') ?? '—'}</strong></div>
+                <div><i className="dot orange-dot" /><span>{bengali ? 'কম স্টক' : 'Low stock'}</span><strong>{dashboardSummary?.low_stock_count.toLocaleString('en-IN') ?? '—'}</strong></div>
+                <div><i className="dot red-dot" /><span>{bengali ? 'স্টক শেষ' : 'Out of stock'}</span><strong>{dashboardSummary?.out_of_stock_count.toLocaleString('en-IN') ?? '—'}</strong></div>
+              </div>
+              <div className="stock-total dashboard-stock-value">
+                <strong>{dashboardSummary ? formatCurrency(dashboardSummary.stock_value) : dashboardLoading ? '…' : '—'}</strong>
+                <span>{bengali ? 'ক্রয় মূল্যে' : 'current stock value'}</span>
               </div>
               <button className="text-link" onClick={() => setActivePage('Inventory')}>{bengali ? 'ইনভেন্টরি দেখুন' : 'View inventory'} <ArrowUpRight size={15} /></button>
             </article>
@@ -934,7 +1330,7 @@ if (!authenticatedBusiness) {
         {activePage === 'Dashboard' && (
           <section className="panel transactions-panel">
             <div className="panel-header">
-              <div><h2>{bengali ? 'সাম্প্রতিক লেনদেন' : 'Recent Transactions'}</h2><p>{bengali ? 'আপনার সর্বশেষ ব্যবসায়িক লেনদেন' : 'Your latest business transactions'}</p></div>
+              <div><h2>{bengali ? 'সাম্প্রতিক লেনদেন' : 'Recent Transactions'}</h2><p>{bengali ? 'নির্বাচিত সময়ের ব্যবসায়িক লেনদেন' : 'Transactions during the selected period'}</p></div>
               <button className="text-link">{bengali ? 'সব দেখুন' : 'View all'} <ArrowUpRight size={15} /></button>
             </div>
             
@@ -952,19 +1348,19 @@ if (!authenticatedBusiness) {
               </thead>
 
               <tbody>
-                {transactions.map(tx => (
+                {(dashboardData?.recent_transactions ?? []).map((tx) => (
                   <tr key={tx.id}>
                     <td data-label={bengali ? 'লেনদেন আইডি' : 'Transaction ID'} className="transaction-id">
-                      {tx.id}
+                      {tx.transaction_number}
                     </td>
                     <td data-label={bengali ? 'নাম' : 'Customer / Supplier'}>
-                      {tx.name}
+                      {tx.counterparty_name}
                     </td>
                     <td data-label={bengali ? 'তারিখ' : 'Date'} className="muted-cell">
-                      {tx.date}
+                      {formatDashboardDate(tx.transaction_date, bengali)}
                     </td>
                     <td data-label={bengali ? 'পরিমাণ' : 'Amount'} className="amount-cell">
-                      {tx.amount}
+                      {formatCurrency(tx.amount)}
                     </td>
                     <td data-label={bengali ? 'অবস্থা' : 'Status'}>
                       <span className={`status-badge ${tx.status.toLowerCase()}`}>
@@ -980,6 +1376,13 @@ if (!authenticatedBusiness) {
                     </td>
                   </tr>
                 ))}
+                {!dashboardLoading && dashboardData?.recent_transactions.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="muted-cell">
+                      {bengali ? 'এই সময়ের মধ্যে কোনো লেনদেন নেই।' : 'No transactions in this period.'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -1266,7 +1669,10 @@ if (!authenticatedBusiness) {
               </div>
             </section>
           )}
-          <footer className="page-footer"><span>© {new Date().getFullYear()} {businessSettings.shopName}. All rights reserved.</span><span>Smart Electrical & Interior Business Management System</span></footer>
+          <footer className="page-footer">
+            <span>© {new Date().getFullYear()} {businessSettings.shopName}. All rights reserved.</span>
+            <span>Smart {authenticatedBusiness.business_type_name || formatBusinessType(authenticatedBusiness.business_type)} Business Management System</span>
+          </footer>
         </div>
       </main>
       {passwordDialogMode && (

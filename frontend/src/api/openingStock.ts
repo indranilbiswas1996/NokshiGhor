@@ -4,9 +4,18 @@ import type {
   OpeningStockCreateRequest,
   OpeningStockResponse,
   OpeningStockDraftListResponse,
+  OpeningStockEligibleProductListResponse,
 } from '../types/openingStock'
 
 export const openingStockApi = {
+  async getEligibleProducts(warehouseId: string): Promise<OpeningStockEligibleProductListResponse> {
+    const response = await apiClient.get<OpeningStockEligibleProductListResponse>(
+      '/opening-stock/eligible-products',
+      { params: { warehouse_id: warehouseId } }
+    )
+    return response.data
+  },
+
   async getDrafts(branchId?: string | null): Promise<OpeningStockDraftListResponse> {
     const response = await apiClient.get<OpeningStockDraftListResponse>(
       '/opening-stock/drafts',

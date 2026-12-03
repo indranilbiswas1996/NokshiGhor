@@ -19,14 +19,29 @@ export interface SaleCreateRequest {
   items: SaleItemCreate[]
 }
 
+export interface SaleCheckoutRequest extends SaleCreateRequest {
+  walk_in_customer_name?: string | null
+  walk_in_customer_phone?: string | null
+  payment_method_id?: string | null
+  payment_amount: number | null
+  transaction_reference?: string | null
+}
+
 export interface SaleItem {
   id: string
   product_id: string
   product_name_snapshot: string
   sku_snapshot: string | null
+  track_inventory_snapshot: boolean
   quantity: number
   unit_id: string
   unit_price: number
+  cost_price_snapshot?: number
+  fifo_allocations?: Array<{
+    quantity: number
+    unit_cost: number
+    total_cost: number
+  }>
   discount_amount: number
   tax_rate: number
   tax_amount: number
@@ -49,6 +64,8 @@ export interface Sale {
   total_amount: number
   paid_amount: number
   customer_name_snapshot: string
+  customer_phone_snapshot: string | null
+  customer_gstin_snapshot: string | null
   shop_name_snapshot: string
   items: SaleItem[]
 }
@@ -71,6 +88,7 @@ export interface SaleListItem {
   customer_phone_snapshot: string | null
   shop_name_snapshot: string
   created_at: string
+  gross_profit?: number | null
 }
 
 export interface SaleListResponse {
@@ -103,6 +121,16 @@ export interface SalesCustomer {
   id: string
   customer_name: string
   phone: string | null
+  customer_type: 'individual' | 'business'
+  gstin: string | null
+  credit_limit: number
+  credit_days: number
+}
+
+export interface SalesPaymentMethod {
+  id: string
+  method_code: string
+  method_name: string
 }
 
 export interface SalesWarehouse {

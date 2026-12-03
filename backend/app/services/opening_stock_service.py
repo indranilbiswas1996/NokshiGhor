@@ -15,6 +15,51 @@ from app.schemas.opening_stock import (
 logger = logging.getLogger(__name__)
 
 
+def list_eligible_opening_stock_products(
+    db: Session,
+    business_id: str,
+    user_id: str,
+    warehouse_id: str,
+) -> dict:
+    try:
+        result = db.execute(
+            text("""
+                SELECT public.fn_opening_stock_eligible_products(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:warehouse_id AS UUID)
+                )
+            """),
+            {
+                "user_id": user_id,
+                "business_id": business_id,
+                "warehouse_id": warehouse_id,
+            },
+        )
+        return result.scalar_one()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        original_error = getattr(exc, "orig", None)
+        sqlstate = getattr(original_error, "sqlstate", None)
+
+        if sqlstate == "42501":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Opening stock access is not allowed.",
+            ) from exc
+        if sqlstate == "P0001":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have access to the selected warehouse.",
+            ) from exc
+
+        logger.exception("Failed to list opening stock products")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve opening stock products.",
+        ) from exc
+
+
 def create_opening_stock_draft(
     db: Session,
     business_id: str,

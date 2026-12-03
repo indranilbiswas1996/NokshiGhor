@@ -1,0 +1,44 @@
+import apiClient from './client'
+
+export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock'
+
+export interface InventoryItem {
+  product_id: string
+  branch_id: string
+  branch_name: string
+  product_name: string
+  is_active: boolean
+  sku: string | null
+  barcode: string | null
+  unit_name: string
+  unit_symbol: string
+  decimal_places: number
+  available_quantity: number
+  min_stock_level: number
+  purchase_price: number
+  estimated_purchase_value: number
+  stock_status: InventoryStatus
+}
+
+export interface InventorySummary {
+  tracked_product_count: number
+  inventory_row_count: number
+  in_stock_count: number
+  low_stock_count: number
+  out_of_stock_count: number
+  estimated_purchase_value: number
+}
+
+export interface InventoryListResponse {
+  items: InventoryItem[]
+  summary: InventorySummary
+}
+
+export const inventoryApi = {
+  async getInventory(branchId?: string | null): Promise<InventoryListResponse> {
+    const response = await apiClient.get<InventoryListResponse>('/inventory', {
+      params: branchId ? { branch_id: branchId } : undefined,
+    })
+    return response.data
+  },
+}

@@ -7,6 +7,64 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 from fastapi import HTTPException
 
+
+def get_super_admin_businesses(
+    db: Session,
+    user_id: UUID,
+):
+    statement = text("""
+        SELECT
+            businesses.id,
+            businesses.business_name,
+            businesses.business_type,
+            COALESCE(business_type_master.name, businesses.business_type) AS business_type_name,
+            businesses.status,
+            COALESCE(memberships.role_name, 'Super Admin') AS role_name
+        FROM public.fn_super_admin_business_list(:user_id) AS businesses
+        LEFT JOIN public.fn_auth_user_businesses(:user_id) AS memberships
+          ON memberships.business_id = businesses.id
+        LEFT JOIN public.business_types AS business_type_master
+          ON business_type_master.code = businesses.business_type
+        ORDER BY businesses.business_name
+    """)
+
+    return db.execute(
+        statement,
+        {"user_id": user_id},
+    ).mappings().all()
+
+
+def get_super_admin_business(
+    db: Session,
+    user_id: UUID,
+    business_id: UUID,
+):
+    statement = text("""
+        SELECT
+            businesses.id,
+            businesses.business_name,
+            businesses.business_type,
+            COALESCE(business_type_master.name, businesses.business_type) AS business_type_name,
+            businesses.status,
+            COALESCE(memberships.role_name, 'Super Admin') AS role_name
+        FROM public.fn_super_admin_business_list(:user_id) AS businesses
+        LEFT JOIN public.fn_auth_user_businesses(:user_id) AS memberships
+          ON memberships.business_id = businesses.id
+        LEFT JOIN public.business_types AS business_type_master
+          ON business_type_master.code = businesses.business_type
+        WHERE businesses.id = :business_id
+        LIMIT 1
+    """)
+
+    return db.execute(
+        statement,
+        {
+            "user_id": user_id,
+            "business_id": business_id,
+        },
+    ).mappings().first()
+
+
 def get_user_businesses(
     db: Session,
     user_id: UUID,
@@ -16,9 +74,12 @@ def get_user_businesses(
             business_id AS id,
             business_name,
             business_type,
+            COALESCE(business_type_master.name, business_type) AS business_type_name,
             business_status AS status,
             role_name
-        FROM public.fn_auth_user_businesses(:user_id)
+        FROM public.fn_auth_user_businesses_for_selection(:user_id)
+        LEFT JOIN public.business_types AS business_type_master
+          ON business_type_master.code = business_type
     """)
 
     result = db.execute(
@@ -37,9 +98,12 @@ def get_user_business(
             business_id AS id,
             business_name,
             business_type,
+            COALESCE(business_type_master.name, business_type) AS business_type_name,
             business_status AS status,
             role_name
         FROM public.fn_auth_user_businesses(:user_id)
+        LEFT JOIN public.business_types AS business_type_master
+          ON business_type_master.code = business_type
         WHERE business_id = :business_id
         LIMIT 1
     """)

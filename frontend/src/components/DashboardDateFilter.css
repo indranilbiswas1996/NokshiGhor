@@ -1,0 +1,113 @@
+.dashboard-date-filter {
+  position: relative;
+}
+
+.dashboard-date-trigger {
+  max-width: 290px;
+  white-space: nowrap;
+}
+
+.dashboard-date-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-date-popover {
+  position: absolute;
+  z-index: 50;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(330px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid #e1e9e4;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 36px rgb(34 53 45 / 16%);
+}
+
+.dashboard-date-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  color: #64766e;
+  font-size: 11px;
+}
+
+.dashboard-date-field select,
+.dashboard-date-field input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dfe8e3;
+  border-radius: 7px;
+  background: #fff;
+  color: #34483e;
+  font: inherit;
+}
+
+.dashboard-date-field + .dashboard-date-field,
+.dashboard-date-range-fields,
+.dashboard-date-preview {
+  margin-top: 13px;
+}
+
+.dashboard-date-range-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard-date-preview {
+  color: #718079;
+  font-size: 11px;
+}
+
+.dashboard-date-error {
+  margin: 10px 0 0;
+  color: #b42318;
+  font-size: 11px;
+}
+
+.dashboard-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dashboard-date-actions button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dashboard-date-cancel {
+  border: 1px solid #dfe8e3;
+  background: #fff;
+  color: #64766e;
+}
+
+.dashboard-date-apply {
+  border: 1px solid #168568;
+  background: #168568;
+  color: #fff;
+  font-weight: 700;
+}
+
+.dashboard-date-actions button:focus-visible,
+.dashboard-date-field select:focus-visible,
+.dashboard-date-field input:focus-visible {
+  outline: 2px solid #168568;
+  outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+  .dashboard-date-popover {
+    right: -52px;
+  }
+}

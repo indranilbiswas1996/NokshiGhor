@@ -14,14 +14,34 @@ from app.schemas.opening_stock import (
     OpeningStockUpdateRequest,
     OpeningStockResponse,
     OpeningStockDraftListResponse,
+    OpeningStockEligibleProductListResponse,
 )
 from app.services.opening_stock_service import (
     create_opening_stock_draft,
     update_opening_stock_draft,
     post_opening_stock,
     list_opening_stock_drafts,
+    list_eligible_opening_stock_products,
 )
 router = APIRouter(prefix="/opening-stock", tags=["Opening Stock"])
+
+
+@router.get(
+    "/eligible-products",
+    response_model=OpeningStockEligibleProductListResponse,
+)
+def get_eligible_products(
+    warehouse_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("stock.manage")),
+):
+    return list_eligible_opening_stock_products(
+        db=db,
+        business_id=str(current_business["id"]),
+        user_id=str(current_user["id"]),
+        warehouse_id=str(warehouse_id),
+    )
 
 
 @router.post(

@@ -480,13 +480,13 @@ def create_branch_admin(
     db: Session,
     business_id: str,
     actor_user_id: str,
-    full_name: str,
+    full_name: str | None,
     email: str,
     phone: str | None,
-    password: str,
+    password: str | None,
 ):
     try:
-        password_hash = hash_password(password)
+        password_hash = hash_password(password) if password else ""
 
         result = db.execute(
             text("""
@@ -502,7 +502,12 @@ def create_branch_admin(
             {
                 "business_id": business_id,
                 "actor_user_id": actor_user_id,
-                "full_name": full_name,
+                # The existing database function requires a name before its email lookup.
+                "full_name": (
+                    full_name.strip()
+                    if full_name and full_name.strip()
+                    else "Existing User"
+                ),
                 "email": email,
                 "phone": phone,
                 "password_hash": password_hash,
@@ -531,10 +536,75 @@ def create_branch_admin(
             raise HTTPException(status_code=400, detail="Branch Admin role is not configured.")
         if "name and email are required" in error_message:
             raise HTTPException(status_code=400, detail="Name and email are required.")
+        if "password is required for a new user" in error_message:
+            raise HTTPException(
+                status_code=400,
+                detail="Password is required for a new user.",
+            )
 
         raise HTTPException(
             status_code=500,
             detail="Unable to create Branch Admin.",
+        )
+
+
+def lookup_branch_admin_email(
+    db: Session,
+    business_id: str,
+    actor_user_id: str,
+    email: str,
+):
+    try:
+        db.execute(
+            text("""
+                SELECT 1
+                FROM public.fn_branch_list(
+                    CAST(:business_id AS UUID),
+                    CAST(:actor_user_id AS UUID)
+                )
+                LIMIT 1
+            """),
+            {
+                "business_id": business_id,
+                "actor_user_id": actor_user_id,
+            },
+        )
+
+        result = db.execute(
+            text("""
+                SELECT account.status
+                FROM public.fn_auth_user_by_email(CAST(:email AS TEXT)) AS account
+            """),
+            {"email": email},
+        )
+        status = result.scalar_one_or_none()
+        return {
+            "exists": status is not None,
+            "is_active": status == "active",
+        }
+    except SQLAlchemyError as exc:
+        db.rollback()
+        error_message = str(exc.orig).lower() if exc.orig else str(exc).lower()
+
+        if (
+            "only an active owner" in error_message
+            or "active owner access is required" in error_message
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Only an active Owner can look up Branch Admin emails.",
+            )
+        if (
+            "business not found or inactive" in error_message
+            or "business is not active" in error_message
+        ):
+            raise HTTPException(status_code=404, detail="Business not found or inactive.")
+        if "email is required" in error_message:
+            raise HTTPException(status_code=400, detail="A valid email is required.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to check the email address.",
         )
 
 

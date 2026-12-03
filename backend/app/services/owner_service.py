@@ -57,7 +57,7 @@ def list_owners(
         if sqlstate == "P0001":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Active Owner access is required",
+                detail=str(original_error).split("\n")[0],
             ) from exc
 
         logger.exception("Failed to list Business Owners")
@@ -228,7 +228,7 @@ def update_owner_profile(
     update_picture: bool,
 ) -> dict:
     """
-    Update only the authenticated Owner's own name and phone.
+    Update only the authenticated user's own name and phone.
     Email and password cannot be changed through this function.
     """
 
@@ -294,9 +294,9 @@ def update_owner_profile(
                 detail=str(original_error).split("\n")[0],
             ) from exc
 
-        logger.exception("Failed to update Owner profile")
+        logger.exception("Failed to update user profile")
 
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to update Owner profile",
+            detail="Unable to update profile",
         ) from exc

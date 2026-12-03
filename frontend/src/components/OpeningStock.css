@@ -57,6 +57,10 @@
   font-size: 13px;
 }
 
+.opening-stock-heading .opening-stock-note {
+  font-size: 12px;
+}
+
 .opening-stock-card {
   background: var(--panel-bg, #ffffff);
   border: 1px solid var(--border-color, #e5e7eb);
@@ -172,6 +176,22 @@
 .opening-stock-save:hover,
 .opening-stock-post:hover {
   opacity: 0.88;
+}
+
+.opening-stock-add:disabled,
+.opening-stock-save:disabled,
+.opening-stock-post:disabled,
+.opening-stock-cancel:disabled,
+.opening-stock-back:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.opening-stock-warehouse-code {
+  grid-column: 1 / -1;
+  margin: -8px 0 0;
+  color: var(--text-secondary, #64748b);
+  font-size: 10px;
 }
 
 .opening-stock-table-wrap {
@@ -337,10 +357,6 @@
 
 .opening-stock-spin {
   animation: opening-stock-rotate 1s linear infinite;
-}
-
-.opening-stock-hidden {
-  display: none;
 }
 
 @keyframes opening-stock-rotate {

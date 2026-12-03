@@ -26,8 +26,62 @@ def create_tax_profile_version(
     effective_to: datetime | None,
     version_notes: str | None,
     components: list[dict],
+    inherit_previous_status: bool = False,
+    fresh_profile_code: str | None = None,
 ) -> dict:
     try:
+        version_tax_profile_id = tax_profile_id
+        if fresh_profile_code:
+            profile_result = db.execute(
+                text("""
+                    SELECT public.fn_list_tax_profiles(
+                        CAST(:user_id AS UUID),
+                        CAST(:business_id AS UUID)
+                    )
+                """),
+                {
+                    "user_id": str(user_id),
+                    "business_id": str(business_id),
+                },
+            )
+            source_profiles = profile_result.scalar_one()
+            source_profile = next(
+                (
+                    profile for profile in source_profiles
+                    if str(profile["id"]) == str(tax_profile_id)
+                ),
+                None,
+            )
+            if source_profile is None or not source_profile["is_active"]:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Active source tax profile not found",
+                )
+
+            profile_create_result = db.execute(
+                text("""
+                    SELECT public.fn_create_tax_profile_config(
+                        CAST(:user_id AS UUID),
+                        CAST(:business_id AS UUID),
+                        CAST(:tax_type_id AS UUID),
+                        CAST(:profile_code AS VARCHAR),
+                        CAST(:description AS TEXT),
+                        CAST(:total_rate AS NUMERIC)
+                    )
+                """),
+                {
+                    "user_id": str(user_id),
+                    "business_id": str(business_id),
+                    "tax_type_id": source_profile["tax_type_id"],
+                    "profile_code": fresh_profile_code,
+                    "description": source_profile["description"],
+                    "total_rate": source_profile["total_rate"],
+                },
+            )
+            version_tax_profile_id = profile_create_result.scalar_one()
+            version_number = 1
+            inherit_previous_status = False
+
         create_result = db.execute(
             text("""
                 SELECT public.fn_create_tax_profile_version(
@@ -48,7 +102,7 @@ def create_tax_profile_version(
             {
                 "user_id": str(user_id),
                 "business_id": str(business_id),
-                "tax_profile_id": str(tax_profile_id),
+                "tax_profile_id": str(version_tax_profile_id),
                 "version_number": version_number,
                 "tax_type_id": str(tax_type_id),
                 "calculation_mode": calculation_mode,
@@ -96,14 +150,56 @@ def create_tax_profile_version(
                 "Created tax profile version could not be retrieved"
             )
 
+        if (
+            not inherit_previous_status
+            and version_data["version_status"] == "active"
+        ):
+            status_updated = db.execute(
+                text("""
+                    SELECT public.fn_set_tax_profile_version_status(
+                        :user_id, :business_id, :version_id, FALSE
+                    )
+                """),
+                {
+                    "user_id": str(user_id),
+                    "business_id": str(business_id),
+                    "version_id": str(version_id),
+                },
+            ).scalar_one()
+            if not status_updated:
+                raise RuntimeError(
+                    "Fresh tax profile version could not be set inactive"
+                )
+            version_data["version_status"] = "inactive"
+
         db.commit()
         return version_data
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except SQLAlchemyError as exc:
         db.rollback()
         logger.exception("Tax profile version creation failed")
 
         error_message = str(exc.orig).lower()
+
+        if "uq_tax_profiles_code" in error_message:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A tax profile with this generated code already exists. Reopen the form to generate a new code.",
+            ) from exc
+
+        if (
+            "duplicate tax profile version" in error_message
+            or "duplicate tax profile version details" in error_message
+            or "uq_tax_profile_version" in error_message
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A version with this number already exists for the selected tax profile",
+            ) from exc
 
         if (
             "active business membership required" in error_message
@@ -126,8 +222,10 @@ def create_tax_profile_version(
                 "invalid calculation mode",
                 "invalid rounding mode",
                 "invalid effective period",
+                "invalid tax profile version sequence",
                 "invalid tax component rate",
                 "invalid calculation order",
+                "tax component total must exactly match tax profile total",
                 "at least one tax component",
             )
         ):

@@ -1,5 +1,6 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
+import { isAxiosError } from 'axios'
 import { Building2, LockKeyhole, Mail, ArrowRight, LoaderCircle, LogOut } from 'lucide-react'
 import { authApi } from '../api/auth'
 import type { Business } from '../types/auth'
@@ -80,7 +81,14 @@ export default function AuthScreen({
       setBusinesses(result.businesses)
       setMode('business')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed.')
+      const detail = isAxiosError(err) ? err.response?.data?.detail : undefined
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : err instanceof Error
+            ? err.message
+            : 'Login failed.',
+      )
     } finally {
       setLoading(false)
     }
@@ -179,7 +187,11 @@ export default function AuthScreen({
           <>
             <div className="auth-heading">
               <h2>Select your business</h2>
-              <p>Choose the workspace you want to continue with.</p>
+              <p>
+                {isSuperAdmin
+                  ? 'Choose any active business to continue. Super Admins can access all businesses.'
+                  : 'Choose the workspace you want to continue with.'}
+              </p>
             </div>
 
             <div className="auth-business-actions">
@@ -206,21 +218,56 @@ export default function AuthScreen({
             <div className="business-options">
               {businesses.map((business) => (
                 <button
-                  className="business-option"
+                  className={`business-option ${
+                    business.status.toLowerCase() === 'active' ? 'active' : 'inactive'
+                  }`}
                   key={business.id}
-                  disabled={loading}
+                  disabled={
+                    loading ||
+                    (business.status.toLowerCase() !== 'active' && !isSuperAdmin)
+                  }
                   onClick={() => void handleBusinessSelect(business.id)}
                 >
                   <span className="business-option-icon"><Building2 size={21} /></span>
                   <span className="business-option-info">
                     <strong>{business.business_name}</strong>
-                    <small>{business.business_type} · {business.role_name}</small>
+                    <small className="business-option-meta">
+                      <span>
+                        {business.business_type_name}
+                      </span>
+                      <span
+                        className={`business-role-badge ${
+                          business.role_name.toLowerCase() === 'owner'
+                            ? 'owner'
+                            : business.role_name.toLowerCase() === 'branch admin'
+                              ? 'branch-admin'
+                            : business.role_name.toLowerCase() === 'super admin'
+                              ? 'super-admin'
+                              : ''
+                        }`}
+                      >
+                        {business.role_name}
+                      </span>
+                      {isSuperAdmin &&
+                        business.role_name.trim().toLowerCase() !== 'super admin' && (
+                          <span className="business-role-badge super-admin">
+                            Super Admin
+                          </span>
+                        )}
+                      {business.status.toLowerCase() !== 'active' && (
+                        <span>Inactive</span>
+                      )}
+                    </small>
                   </span>
                   <ArrowRight size={18} />
                 </button>
               ))}
-              {businesses.length === 0 && !isSuperAdmin && (
-                <p className="auth-error">No active business memberships are available.</p>
+              {businesses.length === 0 && (
+                <p className="auth-error">
+                  {isSuperAdmin
+                    ? 'No businesses are available.'
+                    : 'No active business memberships are available.'}
+                </p>
               )}
             </div>
 

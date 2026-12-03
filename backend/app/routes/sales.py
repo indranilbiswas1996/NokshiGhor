@@ -10,7 +10,7 @@ from app.core.dependencies import (
     get_current_user,
     require_permission,
 )
-from app.schemas.sales import SaleCreateRequest
+from app.schemas.sales import SaleCheckoutRequest, SaleCreateRequest
 from app.services.sales_service import (
     create_sale_draft,
     get_sale_details,
@@ -18,10 +18,20 @@ from app.services.sales_service import (
     get_sales_products,
     get_sales_customers,
     get_sales_warehouses,
+    get_sales_payment_methods,
+    checkout_sale,
     post_sale,
 )
 
 router = APIRouter(prefix="/sales", tags=["Sales"])
+
+
+def _can_view_sales_profit(db: Session, user_id, business_role: str) -> bool:
+    is_super_admin = db.execute(
+        text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+        {"user_id": str(user_id)},
+    ).scalar_one()
+    return bool(is_super_admin) or business_role.strip().lower() == "owner"
 
 
 @router.post(
@@ -50,6 +60,26 @@ def create_draft(
 
     except HTTPException:
         raise
+
+
+@router.post("/checkout", status_code=status.HTTP_201_CREATED)
+def checkout(
+    payload: SaleCheckoutRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("sales.manage")),
+):
+    sale_id = checkout_sale(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+        payload=payload,
+    )
+    return {
+        "message": "Sale completed successfully",
+        "sale_id": sale_id,
+        "sale_status": "posted",
+    }
 
 @router.get("/reference/products")
 def list_sales_products(
@@ -89,6 +119,19 @@ def list_sales_warehouses(
         user_id=current_user["id"],
     )
 
+
+@router.get("/reference/payment-methods")
+def list_sales_payment_methods(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("sales.view")),
+):
+    return get_sales_payment_methods(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+    )
+
 @router.get("/{sale_id}")
 def read_sale_details(
     sale_id: UUID,
@@ -97,12 +140,18 @@ def read_sale_details(
     current_business=Depends(require_permission("sales.view")),
     branch_id: UUID | None = None,
 ):
+    can_view_profit = _can_view_sales_profit(
+        db=db,
+        user_id=current_user["id"],
+        business_role=str(current_business.get("role_name", "")),
+    )
     sale = get_sale_details(
         db=db,
         business_id=current_business["id"],
         user_id=current_user["id"],
         sale_id=sale_id,
         branch_id=branch_id,
+        can_view_profit=can_view_profit,
     )
 
     if sale is None:

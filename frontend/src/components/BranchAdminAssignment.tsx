@@ -6,6 +6,7 @@ import {
   branchApi,
   type BranchAdminCandidate,
 } from '../api/branch'
+import { useBranchAdminEmailLookup } from '../hooks/useBranchAdminEmailLookup'
 interface BranchAdminAssignmentProps {
   branchId: string
   branchName: string
@@ -37,7 +38,17 @@ export default function BranchAdminAssignment({
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
-  
+  const {
+    normalizedEmail,
+    emailIsValid,
+    lookup,
+    lookupIsCurrent: emailLookupIsCurrent,
+    existingUser,
+    checking: emailChecking,
+    error: emailLookupError,
+    clearLookup,
+  } = useBranchAdminEmailLookup(email, creating)
+
   useEffect(() => {
     let mounted = true
 
@@ -109,12 +120,32 @@ export default function BranchAdminAssignment({
   }
     
   const handleCreateAndAssign = async () => {
-    if (!fullName.trim() || !email.trim() || !password) {
-      setError('Name, email and password are required.')
+    if (!emailIsValid) {
+      setError('Enter a valid email address.')
       return
     }
 
-    if (password.length < 8) {
+    if (emailChecking || !emailLookupIsCurrent) {
+      setError('Wait for the email check to finish before continuing.')
+      return
+    }
+
+    if (emailLookupError) {
+      setError(emailLookupError)
+      return
+    }
+
+    if (existingUser && !lookup?.is_active) {
+      setError('This email belongs to an inactive account and cannot be assigned.')
+      return
+    }
+
+    if (!existingUser && (!fullName.trim() || !password)) {
+      setError('Name, email and password are required for a new account.')
+      return
+    }
+
+    if (!existingUser && password.length < 8) {
       setError('Password must contain at least 8 characters.')
       return
     }
@@ -124,10 +155,10 @@ export default function BranchAdminAssignment({
       setError('')
 
       const response = await branchApi.createBranchAdmin({
-        full_name: fullName.trim(),
-        email: email.trim(),
-        phone: phone.trim() || null,
-        password,
+        full_name: existingUser ? null : fullName.trim(),
+        email: normalizedEmail,
+        phone: existingUser ? null : phone.trim() || null,
+        password: existingUser ? null : password,
       })
 
       await branchApi.assignBranchAdmin(branchId, {
@@ -135,8 +166,8 @@ export default function BranchAdminAssignment({
         notes: notes.trim() || 'Created and assigned from Branch Management.',
       })
 
-    onAssigned()
-    onClose()
+      onAssigned()
+      onClose()
     } catch (err) {
       const message = isAxiosError(err)
         ? err.response?.data?.detail
@@ -231,53 +262,87 @@ export default function BranchAdminAssignment({
           {creating ? (
             <>
               <div>
-                <label htmlFor="branch-admin-name">Full Name</label>
-                <input
-                  id="branch-admin-name"
-                  type="text"
-                  value={fullName}
-                  onChange={(event) => setFullName(event.target.value)}
-                  placeholder="Enter full name"
-                  disabled={saving}
-                />
-              </div>
-
-              <div>
                 <label htmlFor="branch-admin-email">Email</label>
                 <input
                   id="branch-admin-email"
                   type="email"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    if (existingUser) {
+                      setFullName('')
+                      setPhone('')
+                      setPassword('')
+                    }
+                    setEmail(event.target.value)
+                    clearLookup()
+                    setError('')
+                  }}
                   placeholder="Enter email address"
                   disabled={saving}
                 />
               </div>
 
-              <div>
-                <label htmlFor="branch-admin-phone">Phone (Optional)</label>
-                <input
-                  id="branch-admin-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  placeholder="Enter phone number"
-                  disabled={saving}
-                />
-              </div>
+              {emailChecking && <p>Checking email...</p>}
 
-              <div>
-                <label htmlFor="branch-admin-password">Password</label>
-                <input
-                  id="branch-admin-password"
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Minimum 8 characters"
-                  autoComplete="new-password"
-                  disabled={saving}
-                />
-              </div>
+              {emailLookupIsCurrent && existingUser && lookup?.is_active && (
+                <p className="page-notice success">
+                  Existing active account found. Name, phone, and password are
+                  not needed. This account will be assigned to this branch.
+                </p>
+              )}
+
+              {emailLookupIsCurrent && existingUser && !lookup?.is_active && (
+                <p className="page-notice error" role="alert">
+                  This email belongs to an inactive account and cannot be assigned.
+                </p>
+              )}
+
+              {emailLookupError && (
+                <div className="page-notice error" role="alert">
+                  {emailLookupError}
+                </div>
+              )}
+
+              {!existingUser && (
+                <>
+                  <div>
+                    <label htmlFor="branch-admin-name">Full Name</label>
+                    <input
+                      id="branch-admin-name"
+                      type="text"
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      placeholder="Enter full name"
+                      disabled={saving}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="branch-admin-phone">Phone (Optional)</label>
+                    <input
+                      id="branch-admin-phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      placeholder="Enter phone number"
+                      disabled={saving}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="branch-admin-password">Password</label>
+                    <input
+                      id="branch-admin-password"
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="Minimum 8 characters"
+                      autoComplete="new-password"
+                      disabled={saving}
+                    />
+                  </div>
+                </>
+              )}
             </>
             ) : (
               <>
@@ -356,7 +421,13 @@ export default function BranchAdminAssignment({
               disabled={
                 saving ||
                 (creating
-                  ? !fullName.trim() || !email.trim() || !password
+                  ? !emailIsValid ||
+                    !emailLookupIsCurrent ||
+                    emailChecking ||
+                    Boolean(emailLookupError) ||
+                    (existingUser
+                      ? !lookup?.is_active
+                      : !fullName.trim() || password.length < 8)
                   : loading || !selectedUser)
               }
             >

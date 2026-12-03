@@ -7,6 +7,7 @@ import type { Sale } from '../types/sales'
 interface SaleDetailsProps {
   saleId: string
   branchId: string | null
+  canViewProfit: boolean
   onBack: () => void
 }
 
@@ -19,6 +20,7 @@ const formatMoney = (value: number) =>
 export default function SaleDetails({
   saleId,
   branchId,
+  canViewProfit,
   onBack,
 }: SaleDetailsProps) {
   const [sale, setSale] = useState<Sale | null>(null)
@@ -124,6 +126,15 @@ export default function SaleDetails({
     )
   }
 
+  const totalCostOfGoods = canViewProfit ? sale.items.reduce((total, item) => {
+    if (!item.track_inventory_snapshot) return total
+    return total + Math.round(
+      Number(item.quantity) * Number(item.cost_price_snapshot ?? 0) * 100
+    ) / 100
+  }, 0) : 0
+  const isPosted = sale.sale_status !== 'draft'
+  const hasActualProfit = canViewProfit && sale.sale_status === 'posted'
+
   return (
     <section className="content-section sale-details-panel">
       <div className="section-header">
@@ -189,6 +200,8 @@ export default function SaleDetails({
           <div>
             <span className="invoice-label">CUSTOMER</span>
             <strong>{sale.customer_name_snapshot}</strong>
+            {sale.customer_phone_snapshot && <span>{sale.customer_phone_snapshot}</span>}
+            {sale.customer_gstin_snapshot && <span>GSTIN: {sale.customer_gstin_snapshot}</span>}
           </div>
 
           <div>
@@ -212,6 +225,12 @@ export default function SaleDetails({
                 <th>SKU</th>
                 <th>QTY</th>
                 <th>PRICE</th>
+                {canViewProfit && (
+                  <>
+                    <th className="invoice-costing">{isPosted ? 'FIFO UNIT COST' : 'EST. UNIT COST'}</th>
+                    <th className="invoice-costing">{isPosted ? 'FIFO COST' : 'EST. COST'}</th>
+                  </>
+                )}
                 <th>TAX</th>
                 <th>AMOUNT</th>
               </tr>
@@ -224,6 +243,34 @@ export default function SaleDetails({
                   <td>{item.sku_snapshot || '\u2014'}</td>
                   <td>{Number(item.quantity)}</td>
                   <td>{formatMoney(item.unit_price)}</td>
+                  {canViewProfit && (
+                    <>
+                      <td className="invoice-costing">
+                        {item.track_inventory_snapshot ? (
+                          <>
+                            {formatMoney(item.cost_price_snapshot ?? 0)}
+                            {(item.fifo_allocations?.length ?? 0) > 0 && (
+                              <small className="invoice-cost-layers">
+                                {item.fifo_allocations?.map((layer) => `${Number(layer.quantity)} × ${formatMoney(layer.unit_cost)}`)
+                                  .join(' + ')}
+                              </small>
+                            )}
+                          </>
+                        ) : '\u2014'}
+                      </td>
+                      <td className="invoice-costing">
+                        {item.track_inventory_snapshot
+                          ? formatMoney(
+                            Math.round(
+                              Number(item.quantity)
+                              * Number(item.cost_price_snapshot)
+                              * 100
+                            ) / 100
+                          )
+                          : '\u2014'}
+                      </td>
+                    </>
+                  )}
                   <td>{formatMoney(item.tax_amount)}</td>
                   <td className="amount-cell">
                     {formatMoney(item.line_total)}
@@ -283,6 +330,18 @@ export default function SaleDetails({
               )}
             </strong>
           </div>
+          {canViewProfit && (
+            <div className="invoice-costing">
+              <span>{isPosted ? 'FIFO Cost of Goods' : 'Estimated Cost of Goods'}</span>
+              <strong>{formatMoney(totalCostOfGoods)}</strong>
+            </div>
+          )}
+          {hasActualProfit && (
+            <div className="invoice-costing">
+              <span>Gross Profit</span>
+              <strong>{formatMoney(sale.subtotal - sale.discount_amount - totalCostOfGoods)}</strong>
+            </div>
+          )}
         </div>
       </div>
     </section>

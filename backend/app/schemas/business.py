@@ -8,6 +8,7 @@ class BusinessResponse(BaseModel):
     id: UUID
     business_name: str
     business_type: str
+    business_type_name: str
     status: str
     role_name: str
 

@@ -3,6 +3,7 @@ export interface User {
   id: string
   full_name: string
   email: string
+  phone?: string | null
   profile_picture: string | null
   is_super_admin: boolean
 }
@@ -23,6 +24,7 @@ export interface Business {
   id: string
   business_name: string
   business_type: string
+  business_type_name: string
   status: string
   role_name: string
 }

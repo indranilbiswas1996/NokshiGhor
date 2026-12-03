@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.tokens import decode_access_token
+from app.services.business_service import get_super_admin_business
 from app.services.permission_service import user_has_permission
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -105,26 +106,39 @@ def get_current_business(
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
         raise unauthorized
 
-    statement = text("""
-        SELECT
-            business_id AS id,
-            business_name,
-            business_type,
-            business_status AS status,
-            role_name
-        FROM public.fn_auth_user_businesses(:user_id)
-        WHERE business_id = :business_id
-        LIMIT 1
-    """)
-
     try:
-        business = db.execute(
-            statement,
-            {
-                "user_id": current_user["id"],
-                "business_id": business_id,
-            },
-        ).mappings().first()
+        is_super_admin = db.execute(
+            text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+            {"user_id": current_user["id"]},
+        ).scalar_one()
+        if is_super_admin:
+            business = get_super_admin_business(
+                db=db,
+                user_id=current_user["id"],
+                business_id=business_id,
+            )
+        else:
+            statement = text("""
+                SELECT
+                    business_id AS id,
+                    business_name,
+                    business_type,
+                    COALESCE(business_type_master.name, business_type) AS business_type_name,
+                    business_status AS status,
+                    role_name
+                FROM public.fn_auth_user_businesses(:user_id)
+                LEFT JOIN public.business_types AS business_type_master
+                  ON business_type_master.code = business_type
+                WHERE business_id = :business_id
+                LIMIT 1
+            """)
+            business = db.execute(
+                statement,
+                {
+                    "user_id": current_user["id"],
+                    "business_id": business_id,
+                },
+            ).mappings().first()
     except Exception:
         db.rollback()
         raise HTTPException(
@@ -138,6 +152,12 @@ def get_current_business(
             detail="Business access is no longer available",
         )
 
+    if business["status"] != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Business access is no longer available",
+        )
+
     return business
 def require_permission(permission_key: str):
     def permission_checker(
@@ -145,6 +165,13 @@ def require_permission(permission_key: str):
         current_business=Depends(get_current_business),
         db: Session = Depends(get_db),
     ):
+        is_super_admin = db.execute(
+            text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+            {"user_id": current_user["id"]},
+        ).scalar_one()
+        if is_super_admin:
+            return current_business
+
         allowed = user_has_permission(
             db=db,
             user_id=current_user["id"],
@@ -161,3 +188,58 @@ def require_permission(permission_key: str):
         return current_business
 
     return permission_checker
+
+
+def require_tax_context(permission_key: str):
+    def tax_context_checker(
+        business_id: UUID | None = None,
+        current_user=Depends(get_current_user),
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+        db: Session = Depends(get_db),
+    ):
+        is_super_admin = db.execute(
+            text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+            {"user_id": str(current_user["id"])},
+        ).scalar()
+
+        if is_super_admin:
+            if business_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="business_id is required for Super Admin tax access",
+                )
+
+            business = get_super_admin_business(
+                db=db,
+                user_id=current_user["id"],
+                business_id=business_id,
+            )
+            if business is None or business["status"] != "active":
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Business not found")
+
+            return {"id": business_id}
+
+        if credentials is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+
+        try:
+            payload = decode_access_token(credentials.credentials)
+            token_business_id = UUID(payload["business_id"])
+        except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid business context")
+
+        if business_id is not None and business_id != token_business_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-business tax access is not allowed")
+
+        allowed = user_has_permission(
+            db=db,
+            user_id=current_user["id"],
+            business_id=token_business_id,
+            permission_key=permission_key,
+        )
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to access Tax Management")
+
+        return {"id": token_business_id}
+
+    return tax_context_checker

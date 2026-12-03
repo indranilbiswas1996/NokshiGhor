@@ -70,6 +70,69 @@
   white-space: nowrap;
 }
 
+.super-admin-owner-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+  margin: 0 0 28px;
+  padding: 18px;
+  border: 1px solid #e0e8e3;
+  border-radius: 8px;
+  background: #f9fbfa;
+}
+
+.super-admin-owner-heading {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.super-admin-owner-heading h2 {
+  margin: 0 0 5px;
+  font-size: 15px;
+}
+
+.super-admin-owner-heading p,
+.super-admin-owner-hint {
+  margin: 0;
+  color: #75867e;
+  font-size: 12px;
+}
+
+.super-admin-owner-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #52635b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.super-admin-owner-form input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dce5df;
+  border-radius: 6px;
+  background: #fff;
+  color: #293a33;
+  font: inherit;
+  font-size: 13px;
+}
+
+.super-admin-owner-hint {
+  grid-column: 1 / -1;
+}
+
+.super-admin-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .super-admin-businesses {
   border-top: 1px solid #e4eae6;
 }
@@ -184,7 +247,10 @@
 @media (max-width: 700px) {
   .super-admin-page { padding: 22px 18px 32px; }
   .super-admin-create { grid-template-columns: 1fr; }
+  .super-admin-owner-form { grid-template-columns: 1fr; }
+  .super-admin-owner-heading,
+  .super-admin-owner-hint { grid-column: 1; }
   .super-admin-create .primary-button { justify-self: start; }
   .super-admin-heading { align-items: flex-start; }
-  .super-admin-table-wrap table { min-width: 560px; }
+  .super-admin-table-wrap table { min-width: 700px; }
 }

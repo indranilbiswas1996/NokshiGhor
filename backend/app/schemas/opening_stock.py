@@ -37,6 +37,23 @@ class OpeningStockResponse(BaseModel):
     message: str
     document_id: UUID
     opening_status: str
+
+
+class OpeningStockProductResponse(BaseModel):
+    id: UUID
+    product_name: str
+    sku: str | None
+    unit_id: UUID
+    unit_name: str
+    unit_symbol: str
+    decimal_places: int
+    purchase_price: Decimal
+
+
+class OpeningStockEligibleProductListResponse(BaseModel):
+    products: list[OpeningStockProductResponse]
+
+
 class OpeningStockUpdateRequest(BaseModel):
     branch_id: UUID | None = None
     warehouse_id: UUID

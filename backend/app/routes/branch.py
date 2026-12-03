@@ -16,6 +16,8 @@ from app.schemas.branch import (
     BranchAdminAssignmentResponse,
     BranchAdminCreateRequest,
     BranchAdminCreateResponse,
+    BranchAdminEmailLookupRequest,
+    BranchAdminEmailLookupResponse,
     BranchAdminListResponse,
     MasterBranchAdminListResponse,
     UnassignedBranchAdminListResponse,
@@ -173,6 +175,24 @@ def list_branch_admin_candidates(
         actor_user_id=str(current_user["id"]),
         branch_id=str(branch_id),
     )
+
+@router.post(
+    "/admins/email-lookup",
+    response_model=BranchAdminEmailLookupResponse,
+)
+def lookup_branch_admin_email(
+    payload: BranchAdminEmailLookupRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+    current_business=Depends(get_current_business),
+):
+    return branch_service.lookup_branch_admin_email(
+        db=db,
+        business_id=str(current_business["id"]),
+        actor_user_id=str(current_user["id"]),
+        email=payload.email,
+    )
+
 
 @router.post(
     "/admins",

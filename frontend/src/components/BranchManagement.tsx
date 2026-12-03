@@ -30,6 +30,7 @@ import UnassignedBranchAdminList from './UnassignedBranchAdminList'
 import CreateUnassignedBranchAdmin from './CreateUnassignedBranchAdmin.tsx'
 interface BranchManagementProps {
   bengali?: boolean
+  isSuperAdmin?: boolean
 }
 
 function getErrorMessage(error: unknown): string {
@@ -42,6 +43,7 @@ function getErrorMessage(error: unknown): string {
 
 export default function BranchManagement({
   bengali = false,
+  isSuperAdmin = false,
 }: BranchManagementProps) {
   const [branches, setBranches] = useState<Branch[]>([])
   const [loading, setLoading] = useState(true)
@@ -322,30 +324,34 @@ const handleCreateBranch = async () => {
             <Plus size={17} />
             {bengali ? 'নতুন শাখা' : 'Create Branch'}
           </button>
-          <button
-            type="button"
-            className="outline-button"
-            onClick={() => setShowCreateUnassignedAdmin(true)}
-          >
-            <UserRoundPlus size={17} />
-            Create Admin without Branch assignment
-          </button>
-          <button
-            type="button"
-            className="outline-button"
-            onClick={() => setViewingMasterBranchAdmins(true)}
-          >
-            <Users size={18} />
-            Master Branch Admins
-          </button>
-          <button
-            type="button"
-            className="outline-button"
-            onClick={() => setViewingUnassignedBranchAdmins(true)}
-          >
-            <UserRoundX size={18} />
-            Unassigned Branch Admins
-          </button>
+          {!isSuperAdmin && (
+            <>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setShowCreateUnassignedAdmin(true)}
+              >
+                <UserRoundPlus size={17} />
+                Create Admin without Branch assignment
+              </button>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setViewingMasterBranchAdmins(true)}
+              >
+                <Users size={18} />
+                Master Branch Admins
+              </button>
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => setViewingUnassignedBranchAdmins(true)}
+              >
+                <UserRoundX size={18} />
+                Unassigned Branch Admins
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="outline-button branch-refresh"
@@ -938,7 +944,7 @@ const handleCreateBranch = async () => {
                         <GitBranch size={16} />
                         {bengali ? 'বিস্তারিত' : 'View Details'}
                       </button>
-                      <button
+                      {!isSuperAdmin && <button
                         type="button"
                         className="branch-icon-button"
                         onClick={() => setViewingBranchAdmins(branch)}
@@ -946,8 +952,8 @@ const handleCreateBranch = async () => {
                       >
                         <Users size={16} />
                         {bengali ? 'Branch Admins' : 'Branch Admins'}
-                      </button>
-                      {branch.is_active && (
+                      </button>}
+                      {!isSuperAdmin && branch.is_active && (
                         <button
                           type="button"
                           className="branch-icon-button"
@@ -1038,14 +1044,14 @@ const handleCreateBranch = async () => {
           </div>
         )}
       </div>
-      {viewingBranchAdmins && (
+      {!isSuperAdmin && viewingBranchAdmins && (
         <BranchAdminList
           branchId={viewingBranchAdmins.id}
           branchName={viewingBranchAdmins.branch_name}
           onClose={() => setViewingBranchAdmins(null)}
         />
       )}
-      {assigningAdminBranch && (
+      {!isSuperAdmin && assigningAdminBranch && (
         <BranchAdminAssignment
           branchId={assigningAdminBranch.id}
           branchName={assigningAdminBranch.branch_name}
@@ -1058,18 +1064,18 @@ const handleCreateBranch = async () => {
           }}
         />
       )}
-      {viewingMasterBranchAdmins && (
+      {!isSuperAdmin && viewingMasterBranchAdmins && (
         <MasterBranchAdminList
           onClose={() => setViewingMasterBranchAdmins(false)}
         />
       )}
-      {showCreateUnassignedAdmin && (
+      {!isSuperAdmin && showCreateUnassignedAdmin && (
         <CreateUnassignedBranchAdmin
           onClose={() => setShowCreateUnassignedAdmin(false)}
           onCreated={() => setViewingUnassignedBranchAdmins(true)}
         />
       )}
-      {viewingUnassignedBranchAdmins && (
+      {!isSuperAdmin && viewingUnassignedBranchAdmins && (
         <UnassignedBranchAdminList
           onClose={() => setViewingUnassignedBranchAdmins(false)}
         />

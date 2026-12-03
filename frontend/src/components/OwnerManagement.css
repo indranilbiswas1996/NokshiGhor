@@ -322,6 +322,15 @@
   font-size: 13px;
 }
 
+.owner-success-alert {
+  padding: 12px 15px;
+  border: 1px solid #b9e5ca;
+  border-radius: 9px;
+  background: #effaf3;
+  color: #23774f;
+  font-size: 13px;
+}
+
 .owner-spin {
   animation: owner-rotation 1s linear infinite;
 }

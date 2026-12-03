@@ -57,7 +57,7 @@ class OwnerListResponse(BaseModel):
 
 
 class OwnerCreateRequest(BaseModel):
-    full_name: str = Field(min_length=1, max_length=150)
+    full_name: str = Field(default="", max_length=150)
     email: str = Field(min_length=3, max_length=255)
     phone: str | None = Field(default=None, max_length=30)
     password: str | None = Field(default=None, min_length=8, max_length=128)

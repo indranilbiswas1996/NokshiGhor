@@ -8,44 +8,27 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.schemas.sales import SaleCreateRequest
+from app.schemas.sales import SaleCheckoutRequest, SaleCreateRequest
 import logging
 
 logger = logging.getLogger(__name__)
 
-def create_sale_draft(
-    db: Session,
-    business_id: UUID,
-    user_id: UUID,
-    payload: SaleCreateRequest,
-):
+
+def _sale_draft_params(business_id: UUID, user_id: UUID, payload: SaleCreateRequest):
     items = [
         {
             "product_id": str(item.product_id),
             "quantity": str(item.quantity),
-            "unit_price": (
-                str(item.unit_price)
-                if item.unit_price is not None
-                else None
-            ),
+            "unit_price": str(item.unit_price) if item.unit_price is not None else None,
             "discount_amount": str(item.discount_amount),
         }
         for item in payload.items
     ]
-
-    params = {
+    return {
         "business_id": str(business_id),
         "user_id": str(user_id),
-        "customer_id": (
-            str(payload.customer_id)
-            if payload.customer_id
-            else None
-        ),
-        "warehouse_id": (
-            str(payload.warehouse_id)
-            if payload.warehouse_id
-            else None
-        ),
+        "customer_id": str(payload.customer_id) if payload.customer_id else None,
+        "warehouse_id": str(payload.warehouse_id) if payload.warehouse_id else None,
         "sale_date": payload.sale_date,
         "due_date": payload.due_date,
         "discount_amount": payload.discount_amount,
@@ -54,6 +37,14 @@ def create_sale_draft(
         "notes": payload.notes,
         "items": json.dumps(items),
     }
+
+def create_sale_draft(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    payload: SaleCreateRequest,
+):
+    params = _sale_draft_params(business_id, user_id, payload)
 
     statement = text("""
         SELECT public.fn_create_sales_draft(
@@ -97,6 +88,20 @@ def create_sale_draft(
             )
 
         result = db.execute(statement, params).scalar_one()
+        db.execute(
+            text("""
+                SELECT public.fn_apply_sale_tax_snapshots(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:sale_id AS UUID)
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+                "sale_id": str(result),
+            },
+        )
         db.commit()
         return result
 
@@ -124,12 +129,167 @@ def create_sale_draft(
             detail="Unable to create sales draft",
         )
 
+
+def checkout_sale(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    payload: SaleCheckoutRequest,
+):
+    params = _sale_draft_params(business_id, user_id, payload)
+    try:
+        if payload.branch_id is not None:
+            if payload.warehouse_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="A warehouse is required when a branch is selected.",
+                )
+            db.execute(
+                text("""
+                    SELECT public.fn_validate_branch_context(
+                        CAST(:business_id AS UUID),
+                        CAST(:user_id AS UUID),
+                        CAST(:branch_id AS UUID),
+                        CAST(:warehouse_id AS UUID)
+                    )
+                """),
+                {
+                    "business_id": str(business_id),
+                    "user_id": str(user_id),
+                    "branch_id": str(payload.branch_id),
+                    "warehouse_id": str(payload.warehouse_id),
+                },
+            )
+
+        sale_id = db.execute(
+            text("""
+                SELECT public.fn_create_sales_draft(
+                    CAST(:business_id AS UUID),
+                    CAST(:user_id AS UUID),
+                    CAST(:customer_id AS UUID),
+                    CAST(:warehouse_id AS UUID),
+                    :sale_date,
+                    :due_date,
+                    :discount_amount,
+                    :shipping_charge,
+                    :other_charges,
+                    :notes,
+                    CAST(:items AS JSONB)
+                )
+            """),
+            params,
+        ).scalar_one()
+
+        if payload.customer_id is None:
+            db.execute(
+                text("""
+                    SELECT public.fn_set_walk_in_sale_details(
+                        CAST(:business_id AS UUID),
+                        CAST(:user_id AS UUID),
+                        CAST(:sale_id AS UUID),
+                        :customer_name,
+                        :customer_phone
+                    )
+                """),
+                {
+                    "business_id": str(business_id),
+                    "user_id": str(user_id),
+                    "sale_id": str(sale_id),
+                    "customer_name": payload.walk_in_customer_name,
+                    "customer_phone": payload.walk_in_customer_phone,
+                },
+            )
+
+        db.execute(
+            text("""
+                SELECT public.fn_apply_sale_tax_snapshots(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:sale_id AS UUID)
+                )
+            """),
+            {"user_id": str(user_id), "business_id": str(business_id), "sale_id": str(sale_id)},
+        )
+
+        if payload.branch_id is not None:
+            db.execute(
+                text("""
+                    SELECT public.fn_validate_sale_branch(
+                        CAST(:business_id AS UUID),
+                        CAST(:user_id AS UUID),
+                        CAST(:branch_id AS UUID),
+                        CAST(:sale_id AS UUID)
+                    )
+                """),
+                {
+                    "business_id": str(business_id),
+                    "user_id": str(user_id),
+                    "branch_id": str(payload.branch_id),
+                    "sale_id": str(sale_id),
+                },
+            )
+
+        db.execute(
+            text("""
+                SELECT public.fn_post_sale(
+                    CAST(:business_id AS UUID),
+                    CAST(:user_id AS UUID),
+                    CAST(:sale_id AS UUID)
+                )
+            """),
+            {"business_id": str(business_id), "user_id": str(user_id), "sale_id": str(sale_id)},
+        )
+
+        db.execute(
+            text("""
+                SELECT public.fn_record_sale_payment(
+                    CAST(:business_id AS UUID),
+                    CAST(:user_id AS UUID),
+                    CAST(:sale_id AS UUID),
+                    CAST(:payment_method_id AS UUID),
+                    :amount,
+                    :transaction_reference
+                )
+            """),
+            {
+                "business_id": str(business_id),
+                "user_id": str(user_id),
+                "sale_id": str(sale_id),
+                "payment_method_id": (
+                    str(payload.payment_method_id)
+                    if payload.payment_method_id else None
+                ),
+                "amount": payload.payment_amount,
+                "transaction_reference": payload.transaction_reference,
+            },
+        )
+
+        db.commit()
+        return sale_id
+    except HTTPException:
+        db.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("POS checkout failed")
+        original_error = getattr(exc, "orig", None)
+        if getattr(original_error, "sqlstate", None) == "P0001":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Checkout could not be completed. Check stock, payment amount, and customer eligibility.",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to complete checkout",
+        ) from exc
+
 def get_sale_details(
     db: Session,
     business_id: UUID,
     user_id: UUID,
     sale_id: UUID,
     branch_id: UUID | None = None,
+    can_view_profit: bool = False,
 ):
     statement = text("""
         SELECT public.fn_get_sale_details(
@@ -166,6 +326,11 @@ def get_sale_details(
                 "sale_id": str(sale_id),
             },
         ).scalar_one_or_none()
+
+        if result is not None and not can_view_profit:
+            for item in result.get("items", []):
+                item.pop("cost_price_snapshot", None)
+                item.pop("fifo_allocations", None)
 
         return result
 
@@ -294,6 +459,23 @@ def get_sales_customers(
         )
 
 
+def get_sales_payment_methods(db: Session, business_id: UUID, user_id: UUID):
+    try:
+        return db.execute(
+            text("""
+                SELECT public.fn_get_sales_payment_methods(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID)
+                )
+            """),
+            {"user_id": str(user_id), "business_id": str(business_id)},
+        ).scalar_one()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Unable to retrieve sales payment methods")
+        raise HTTPException(status_code=503, detail="Unable to retrieve payment methods")
+
+
 def get_sales_warehouses(
     db: Session,
     business_id: UUID,
@@ -356,6 +538,21 @@ def post_sale(
                     "sale_id": str(sale_id),
                 },
             )
+
+        db.execute(
+            text("""
+                SELECT public.fn_apply_sale_tax_snapshots(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:sale_id AS UUID)
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+                "sale_id": str(sale_id),
+            },
+        )
 
         result = db.execute(
             statement,

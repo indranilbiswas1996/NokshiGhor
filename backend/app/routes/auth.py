@@ -33,6 +33,8 @@ from app.schemas.business import (
     BusinessSelectResponse,
 )
 from app.services.business_service import (
+    get_super_admin_business,
+    get_super_admin_businesses,
     get_user_businesses,
     get_user_business,
 )
@@ -161,16 +163,25 @@ def get_my_profile(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    profile = db.execute(
+        text("""
+            SELECT id, full_name, email, phone, profile_picture
+            FROM public.fn_auth_user_profile_by_id(CAST(:user_id AS UUID))
+        """),
+        {"user_id": current_user["id"]},
+    ).mappings().one()
+
     is_super_admin = db.execute(
         text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
         {"user_id": current_user["id"]},
     ).scalar_one()
 
     return UserResponse(
-        id=current_user["id"],
-        full_name=current_user["full_name"],
-        email=current_user["email"],
-        profile_picture=current_user["profile_picture"],
+        id=profile["id"],
+        full_name=profile["full_name"],
+        email=profile["email"],
+        phone=profile["phone"],
+        profile_picture=profile["profile_picture"],
         is_super_admin=is_super_admin,
     )
 @router.get("/businesses", response_model=BusinessListResponse)
@@ -178,14 +189,20 @@ def get_my_businesses(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    businesses = get_user_businesses(
-        db=db,
-        user_id=current_user["id"],
-    )
     is_super_admin = db.execute(
         text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
         {"user_id": current_user["id"]},
     ).scalar_one()
+    if is_super_admin:
+        businesses = get_super_admin_businesses(
+            db=db,
+            user_id=current_user["id"],
+        )
+    else:
+        businesses = get_user_businesses(
+            db=db,
+            user_id=current_user["id"],
+        )
 
     return BusinessListResponse(
         businesses=[
@@ -204,16 +221,33 @@ def select_business(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    business = get_user_business(
-        db=db,
-        user_id=current_user["id"],
-        business_id=request.business_id,
-    )
+    is_super_admin = db.execute(
+        text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+        {"user_id": current_user["id"]},
+    ).scalar_one()
+    if is_super_admin:
+        business = get_super_admin_business(
+            db=db,
+            user_id=current_user["id"],
+            business_id=request.business_id,
+        )
+    else:
+        business = get_user_business(
+            db=db,
+            user_id=current_user["id"],
+            business_id=request.business_id,
+        )
 
     if business is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this business",
+        )
+
+    if business["status"] != "active" and not is_super_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This business is inactive",
         )
 
     access_token = create_access_token(

@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -19,6 +20,7 @@ def _create_tax_master_record(
         "fn_create_tax_type",
         "fn_create_tax_component",
         "fn_create_tax_profile",
+        "fn_create_tax_profile_config",
     }
 
     if function_name not in allowed_functions:
@@ -108,18 +110,20 @@ def create_tax_profile(
     db: Session,
     user_id: UUID,
     business_id: UUID,
+    tax_type_id: UUID,
     profile_code: str,
-    profile_name: str,
     description: str | None,
+    total_rate: Decimal,
 ) -> UUID:
     return _create_tax_master_record(
         db=db,
-        function_name="fn_create_tax_profile",
+        function_name="fn_create_tax_profile_config",
         params={
             "p_user_id": user_id,
             "p_business_id": business_id,
+            "p_tax_type_id": tax_type_id,
             "p_profile_code": profile_code,
-            "p_profile_name": profile_name,
             "p_description": description,
+            "p_total_rate": total_rate,
         },
     )

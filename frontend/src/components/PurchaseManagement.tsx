@@ -1,0 +1,990 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { isAxiosError } from 'axios'
+import { ArrowLeft, FilePlus2, Plus, Printer, Save, ShoppingCart, Trash2 } from 'lucide-react'
+import {
+  purchasesApi,
+  type Purchase,
+  type PurchaseDraftInput,
+  type PurchaseProduct,
+  type PurchaseReferences,
+} from '../api/purchases'
+import './PurchaseManagement.css'
+
+interface PurchaseManagementProps {
+  branchId: string | null
+  bengali: boolean
+  canManage: boolean
+}
+
+interface PurchaseLine {
+  rowId: string
+  product_id: string
+  quantity: string
+  unit_cost: string
+  discount_amount: string
+  tax_rate: string
+}
+
+interface PurchaseForm {
+  supplier_id: string
+  warehouse_id: string
+  supplier_invoice_number: string
+  purchase_date: string
+  due_date: string
+  transport_charge: string
+  other_charges: string
+  notes: string
+  items: PurchaseLine[]
+}
+
+interface SupplierForm {
+  supplier_name: string
+  phone: string
+  gstin: string
+}
+
+const blankSupplier: SupplierForm = {
+  supplier_name: '',
+  phone: '',
+  gstin: '',
+}
+
+function localDate(): string {
+  const now = new Date()
+  const offset = now.getTimezoneOffset()
+  return new Date(now.getTime() - offset * 60_000).toISOString().slice(0, 10)
+}
+
+function blankForm(references?: PurchaseReferences): PurchaseForm {
+  return {
+    supplier_id: '',
+    warehouse_id: references?.warehouses[0]?.id ?? '',
+    supplier_invoice_number: '',
+    purchase_date: localDate(),
+    due_date: '',
+    transport_charge: '0',
+    other_charges: '0',
+    notes: '',
+    items: [],
+  }
+}
+
+function newLine(): PurchaseLine {
+  return {
+    rowId: `${Date.now()}-${Math.random()}`,
+    product_id: '',
+    quantity: '',
+    unit_cost: '',
+    discount_amount: '0',
+    tax_rate: '0',
+  }
+}
+
+function getErrorMessage(error: unknown): string {
+  if (isAxiosError(error)) {
+    const detail = error.response?.data?.detail
+    if (typeof detail === 'string') return detail
+  }
+  return error instanceof Error ? error.message : 'Something went wrong.'
+}
+
+function money(value: number): string {
+  return `₹ ${Number(value).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
+function toPurchaseInput(
+  form: PurchaseForm,
+  branchId: string | null,
+): PurchaseDraftInput {
+  return {
+    branch_id: branchId,
+    supplier_id: form.supplier_id,
+    warehouse_id: form.warehouse_id,
+    supplier_invoice_number: form.supplier_invoice_number.trim() || null,
+    purchase_date: form.purchase_date,
+    due_date: form.due_date || null,
+    transport_charge: Number(form.transport_charge || 0),
+    other_charges: Number(form.other_charges || 0),
+    notes: form.notes.trim() || null,
+    items: form.items.map((item) => ({
+      product_id: item.product_id,
+      quantity: Number(item.quantity),
+      unit_cost: Number(item.unit_cost),
+      discount_amount: Number(item.discount_amount || 0),
+      tax_rate: Number(item.tax_rate || 0),
+    })),
+  }
+}
+
+export default function PurchaseManagement({
+  branchId,
+  bengali,
+  canManage,
+}: PurchaseManagementProps) {
+  const [referenceResult, setReferenceResult] = useState<{
+    key: string
+    data: PurchaseReferences
+  } | null>(null)
+  const [referenceFailure, setReferenceFailure] = useState<{
+    key: string
+    message: string
+  } | null>(null)
+  const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [form, setForm] = useState<PurchaseForm>(() => blankForm())
+  const [currentPurchaseId, setCurrentPurchaseId] = useState<string | null>(null)
+  const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null)
+  const [view, setView] = useState<'list' | 'form' | 'details'>('list')
+  const [supplierForm, setSupplierForm] = useState<SupplierForm>(blankSupplier)
+  const [showSupplierForm, setShowSupplierForm] = useState(false)
+  const [searchText, setSearchText] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [referencesRetryKey, setReferencesRetryKey] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [posting, setPosting] = useState(false)
+  const [supplierSaving, setSupplierSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const referenceRequestKey = `${branchId ?? 'all'}:${canManage}:${referencesRetryKey}`
+  const references = referenceResult?.key === referenceRequestKey
+    ? referenceResult.data
+    : null
+  const referencesError = referenceFailure?.key === referenceRequestKey
+    ? referenceFailure.message
+    : ''
+  const referencesLoading = canManage && !references && !referencesError
+
+  useEffect(() => {
+    let active = true
+
+    async function loadReferences() {
+      if (!canManage) {
+        return
+      }
+
+      try {
+        const result = await purchasesApi.getReferences(branchId)
+        if (active) {
+          setReferenceResult({ key: referenceRequestKey, data: result })
+          setForm((current) => ({
+            ...current,
+            warehouse_id: current.warehouse_id || result.warehouses[0]?.id || '',
+          }))
+        }
+      } catch (requestError: unknown) {
+        if (active) {
+          setReferenceFailure({
+            key: referenceRequestKey,
+            message: getErrorMessage(requestError),
+          })
+        }
+      }
+    }
+
+    void loadReferences()
+    return () => {
+      active = false
+    }
+  }, [branchId, canManage, referenceRequestKey])
+
+  useEffect(() => {
+    let active = true
+
+    purchasesApi.getPurchases(branchId)
+      .then((response) => {
+        if (!active) return
+        setPurchases(response.purchases)
+        setError('')
+      })
+      .catch((requestError: unknown) => {
+        if (active) setError(getErrorMessage(requestError))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [branchId, refreshKey])
+
+  const productById = useMemo(
+    () => new Map((references?.products ?? []).map((product) => [product.id, product])),
+    [references],
+  )
+
+  const totals = useMemo(() => {
+    const subtotal = form.items.reduce(
+      (total, item) => total + roundMoney(
+        Number(item.quantity || 0) * Number(item.unit_cost || 0),
+      ),
+      0,
+    )
+    const discount = form.items.reduce(
+      (total, item) => total + Number(item.discount_amount || 0),
+      0,
+    )
+    const tax = form.items.reduce((total, item) => {
+      const taxable = Math.max(
+        0,
+        roundMoney(Number(item.quantity || 0) * Number(item.unit_cost || 0))
+          - Number(item.discount_amount || 0),
+      )
+      return total + roundMoney(taxable * Number(item.tax_rate || 0) / 100)
+    }, 0)
+    return {
+      subtotal,
+      discount,
+      tax,
+      total: subtotal - discount + tax
+        + Number(form.transport_charge || 0)
+        + Number(form.other_charges || 0),
+    }
+  }, [form])
+
+  const filteredPurchases = useMemo(() => {
+    const query = searchText.trim().toLowerCase()
+    if (!query) return purchases
+    return purchases.filter((purchase) => [
+      purchase.purchase_number,
+      purchase.supplier_name,
+      purchase.supplier_invoice_number ?? '',
+      purchase.warehouse_name,
+      purchase.branch_name,
+    ].some((value) => value.toLowerCase().includes(query)))
+  }, [purchases, searchText])
+
+  function startNewPurchase() {
+    setCurrentPurchaseId(null)
+    setSelectedPurchase(null)
+    setForm(blankForm(references ?? undefined))
+    setShowSupplierForm(false)
+    setError('')
+    setNotice('')
+    setView('form')
+  }
+
+  function editDraft(purchase: Purchase) {
+    setCurrentPurchaseId(purchase.id)
+    setSelectedPurchase(purchase)
+    setForm({
+      supplier_id: purchase.supplier_id,
+      warehouse_id: purchase.warehouse_id,
+      supplier_invoice_number: purchase.supplier_invoice_number ?? '',
+      purchase_date: purchase.purchase_date,
+      due_date: purchase.due_date ?? '',
+      transport_charge: String(purchase.transport_charge),
+      other_charges: String(purchase.other_charges),
+      notes: purchase.notes ?? '',
+      items: purchase.items.map((item) => ({
+        rowId: item.id,
+        product_id: item.product_id,
+        quantity: String(item.quantity),
+        unit_cost: String(item.unit_cost),
+        discount_amount: String(item.discount_amount),
+        tax_rate: String(item.tax_rate),
+      })),
+    })
+    setError('')
+    setNotice('')
+    setView('form')
+  }
+
+  function showDetails(purchase: Purchase) {
+    setSelectedPurchase(purchase)
+    setError('')
+    setNotice('')
+    setView('details')
+  }
+
+  function updateLine(rowId: string, patch: Partial<PurchaseLine>) {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item) => (
+        item.rowId === rowId ? { ...item, ...patch } : item
+      )),
+    }))
+  }
+
+  function selectProduct(rowId: string, productId: string) {
+    const product = productById.get(productId)
+    updateLine(rowId, {
+      product_id: productId,
+      unit_cost: product ? String(product.purchase_price) : '',
+      tax_rate: product ? String(product.tax_rate) : '0',
+    })
+  }
+
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    if (!form.supplier_id || !form.warehouse_id || form.items.length === 0) {
+      setError(bengali
+        ? 'সরবরাহকারী, গুদাম এবং অন্তত একটি পণ্য নির্বাচন করুন।'
+        : 'Select a supplier, warehouse and at least one product.')
+      return
+    }
+    if (form.items.some((item) => (
+      !item.product_id
+      || Number(item.quantity) <= 0
+      || Number(item.unit_cost) < 0
+      || Number(item.discount_amount || 0) < 0
+      || Number(item.discount_amount || 0)
+        > roundMoney(Number(item.quantity) * Number(item.unit_cost))
+    ))) {
+      setError(bengali
+        ? 'পণ্যের পরিমাণ, মূল্য বা ছাড় যাচাই করুন।'
+        : 'Check each item quantity, cost and discount.')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const payload = toPurchaseInput(form, branchId)
+      const response = currentPurchaseId
+        ? await purchasesApi.updateDraft(currentPurchaseId, payload)
+        : await purchasesApi.createDraft(payload)
+      setCurrentPurchaseId(response.purchase_id)
+      setNotice(response.message)
+      setRefreshKey((key) => key + 1)
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function postDraft() {
+    if (!currentPurchaseId) return
+    setPosting(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await purchasesApi.postPurchase(currentPurchaseId, branchId)
+      setNotice(response.message)
+      setCurrentPurchaseId(null)
+      setSelectedPurchase(null)
+      setView('list')
+      setRefreshKey((key) => key + 1)
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError))
+    } finally {
+      setPosting(false)
+    }
+  }
+
+  async function createSupplier() {
+    setSupplierSaving(true)
+    setError('')
+    try {
+      const supplier = await purchasesApi.createSupplier({
+        supplier_name: supplierForm.supplier_name.trim(),
+        phone: supplierForm.phone.trim() || null,
+        gstin: supplierForm.gstin.trim() || null,
+      })
+      setReferenceResult((current) => {
+        if (current?.key !== referenceRequestKey) return current
+        return {
+          ...current,
+          data: {
+            ...current.data,
+            suppliers: [...current.data.suppliers, supplier].sort(
+              (left, right) => left.supplier_name.localeCompare(right.supplier_name),
+            ),
+          },
+        }
+      })
+      setForm((current) => ({ ...current, supplier_id: supplier.id }))
+      setSupplierForm(blankSupplier)
+      setShowSupplierForm(false)
+      setNotice(bengali ? 'সরবরাহকারী যোগ করা হয়েছে।' : 'Supplier added.')
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError))
+    } finally {
+      setSupplierSaving(false)
+    }
+  }
+
+  async function postDraftFor(purchaseId: string) {
+    setPosting(true)
+    setError('')
+    try {
+      const response = await purchasesApi.postPurchase(purchaseId, branchId)
+      setNotice(response.message)
+      setSelectedPurchase(null)
+      setView('list')
+      setRefreshKey((key) => key + 1)
+    } catch (requestError: unknown) {
+      setError(getErrorMessage(requestError))
+    } finally {
+      setPosting(false)
+    }
+  }
+
+  const label = (english: string, bangla: string) => bengali ? bangla : english
+
+  return (
+    <section className="purchase-page">
+      <header className="purchase-heading">
+        <div>
+          <span className="purchase-eyebrow">{label('PROCUREMENT', 'ক্রয় ব্যবস্থাপনা')}</span>
+          <h1><ShoppingCart size={25} />{label('Purchase Management', 'ক্রয় ব্যবস্থাপনা')}</h1>
+          <p>
+            {label(
+              'Record supplier purchases by branch. Posted receipts create FIFO cost layers for sales.',
+              'শাখাভিত্তিক সরবরাহকারী ক্রয় নথিভুক্ত করুন। পোস্ট করা ক্রয় FIFO স্টক লেয়ার তৈরি করবে।',
+            )}
+          </p>
+        </div>
+        {canManage && view === 'list' && (
+          <button type="button" className="purchase-primary-button" onClick={startNewPurchase}>
+            <FilePlus2 size={17} />{label('New Purchase', 'নতুন ক্রয়')}
+          </button>
+        )}
+      </header>
+
+      {error && <div className="purchase-alert" role="alert">{error}</div>}
+      {notice && <div className="purchase-success" role="status">{notice}</div>}
+
+      {view === 'list' && (
+        <div className="purchase-list-card">
+          <div className="purchase-list-toolbar">
+            <div>
+              <h2>{label('Purchase history', 'ক্রয়ের ইতিহাস')}</h2>
+              <p>{label(`${purchases.length} recent records`, `সাম্প্রতিক ${purchases.length}টি নথি`)}</p>
+            </div>
+            <input
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder={label('Search supplier, invoice or branch', 'সরবরাহকারী, চালান বা শাখা খুঁজুন')}
+            />
+          </div>
+          {loading ? (
+            <div className="purchase-empty">{label('Loading purchases…', 'ক্রয় লোড হচ্ছে…')}</div>
+          ) : filteredPurchases.length === 0 ? (
+            <div className="purchase-empty">
+              {purchases.length === 0
+                ? label('No purchases recorded yet.', 'এখনও কোনো ক্রয় নথিভুক্ত হয়নি।')
+                : label('No purchases match your search.', 'আপনার অনুসন্ধানের সাথে কোনো ক্রয় মেলেনি।')}
+            </div>
+          ) : (
+            <div className="purchase-table-wrap">
+              <table className="purchase-table">
+                <thead>
+                  <tr>
+                    <th>{label('Purchase', 'ক্রয়')}</th>
+                    <th>{label('Date / Branch', 'তারিখ / শাখা')}</th>
+                    <th>{label('Supplier', 'সরবরাহকারী')}</th>
+                    <th>{label('Warehouse', 'গুদাম')}</th>
+                    <th>{label('Status', 'অবস্থা')}</th>
+                    <th className="purchase-align-right">{label('Total', 'মোট')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPurchases.map((purchase) => (
+                    <tr key={purchase.id}>
+                      <td>
+                        <strong>{purchase.purchase_number}</strong>
+                        {purchase.supplier_invoice_number && (
+                          <small>{label('Invoice', 'চালান')}: {purchase.supplier_invoice_number}</small>
+                        )}
+                      </td>
+                      <td>{purchase.purchase_date}<small>{purchase.branch_name}</small></td>
+                      <td>{purchase.supplier_name}</td>
+                      <td>{purchase.warehouse_name}</td>
+                      <td>
+                        <span className={`purchase-status purchase-status-${purchase.purchase_status}`}>
+                          {label(purchase.purchase_status.replace('_', ' '), purchase.purchase_status === 'posted' ? 'পোস্ট হয়েছে' : 'খসড়া')}
+                        </span>
+                      </td>
+                      <td className="purchase-align-right">{money(purchase.total_amount)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="purchase-secondary-button"
+                          onClick={() => showDetails(purchase)}
+                        >
+                          {label('View', 'দেখুন')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'form' && (
+        <form className="purchase-form" onSubmit={saveDraft}>
+          <div className="purchase-form-heading">
+            <button type="button" className="purchase-back-button" onClick={() => setView('list')}>
+              <ArrowLeft size={16} />{label('Back to purchases', 'ক্রয়ে ফিরে যান')}
+            </button>
+            <h2>{currentPurchaseId ? label('Edit purchase draft', 'ক্রয়ের খসড়া সম্পাদনা') : label('Create purchase', 'ক্রয় তৈরি')}</h2>
+          </div>
+
+          {!canManage ? (
+            <div className="purchase-empty" role="status">
+              {label('You have read-only access to purchases.', 'আপনার ক্রয় দেখার অনুমতি আছে, সম্পাদনার নয়।')}
+            </div>
+          ) : referencesLoading ? (
+            <div className="purchase-empty" role="status">
+              {label('Loading purchase setup…', 'ক্রয়ের তথ্য লোড হচ্ছে…')}
+            </div>
+          ) : referencesError ? (
+            <div className="purchase-setup-error" role="alert">
+              <span>{referencesError}</span>
+              <button
+                type="button"
+                className="purchase-secondary-button"
+                onClick={() => setReferencesRetryKey((key) => key + 1)}
+              >
+                {label('Retry', 'আবার চেষ্টা করুন')}
+              </button>
+            </div>
+          ) : references ? (
+            <>
+              <div className="purchase-card">
+                <h3>{label('Supplier and receipt details', 'সরবরাহকারী ও গ্রহণের তথ্য')}</h3>
+                <div className="purchase-fields">
+                  <label>
+                    <span>{label('Supplier', 'সরবরাহকারী')} *</span>
+                    <select
+                      required
+                      value={form.supplier_id}
+                      onChange={(event) => setForm((current) => ({ ...current, supplier_id: event.target.value }))}
+                    >
+                      <option value="">{label('Select supplier', 'সরবরাহকারী নির্বাচন করুন')}</option>
+                      {references.suppliers.map((supplier) => (
+                        <option key={supplier.id} value={supplier.id}>{supplier.supplier_name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{label('Warehouse', 'গুদাম')} *</span>
+                    <select
+                      required
+                      value={form.warehouse_id}
+                      onChange={(event) => setForm((current) => ({ ...current, warehouse_id: event.target.value }))}
+                    >
+                      <option value="">{label('Select warehouse', 'গুদাম নির্বাচন করুন')}</option>
+                      {references.warehouses.map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.warehouse_name} — {warehouse.branch_name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{label('Purchase date', 'ক্রয়ের তারিখ')} *</span>
+                    <input
+                      type="date"
+                      required
+                      value={form.purchase_date}
+                      onChange={(event) => setForm((current) => ({ ...current, purchase_date: event.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    <span>{label('Due date', 'পরিশোধের তারিখ')}</span>
+                    <input
+                      type="date"
+                      min={form.purchase_date}
+                      value={form.due_date}
+                      onChange={(event) => setForm((current) => ({ ...current, due_date: event.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    <span>{label('Supplier invoice number', 'সরবরাহকারীর চালান নম্বর')}</span>
+                    <input
+                      value={form.supplier_invoice_number}
+                      maxLength={100}
+                      onChange={(event) => setForm((current) => ({ ...current, supplier_invoice_number: event.target.value }))}
+                    />
+                  </label>
+                </div>
+                {canManage && (
+                  <div className="purchase-supplier-tools">
+                    <button
+                      type="button"
+                      className="purchase-secondary-button"
+                      onClick={() => setShowSupplierForm((visible) => !visible)}
+                    >
+                      <Plus size={15} />{label('Add supplier', 'সরবরাহকারী যোগ করুন')}
+                    </button>
+                    {showSupplierForm && (
+                      <div className="purchase-supplier-box">
+                        <div className="purchase-fields">
+                          <label>
+                            <span>{label('Supplier name', 'সরবরাহকারীর নাম')} *</span>
+                            <input
+                              required
+                              value={supplierForm.supplier_name}
+                              onChange={(event) => setSupplierForm((current) => ({ ...current, supplier_name: event.target.value }))}
+                            />
+                          </label>
+                          <label>
+                            <span>{label('Phone', 'ফোন')}</span>
+                            <input
+                              value={supplierForm.phone}
+                              onChange={(event) => setSupplierForm((current) => ({ ...current, phone: event.target.value }))}
+                            />
+                          </label>
+                          <label>
+                            <span>GSTIN</span>
+                            <input
+                              value={supplierForm.gstin}
+                              onChange={(event) => setSupplierForm((current) => ({ ...current, gstin: event.target.value }))}
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          className="purchase-secondary-button"
+                          disabled={supplierSaving || !supplierForm.supplier_name.trim()}
+                          onClick={() => void createSupplier()}
+                        >
+                          {supplierSaving ? label('Adding…', 'যোগ হচ্ছে…') : label('Save supplier', 'সরবরাহকারী সংরক্ষণ')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="purchase-card">
+                <div className="purchase-card-heading">
+                  <div>
+                    <h3>{label('Products and costs', 'পণ্য ও ক্রয়মূল্য')}</h3>
+                    <p>{label('Each posted purchase creates its own FIFO stock cost layer.', 'প্রতিটি পোস্ট করা ক্রয় FIFO স্টক কস্ট লেয়ার তৈরি করে।')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="purchase-secondary-button"
+                    onClick={() => setForm((current) => ({ ...current, items: [...current.items, newLine()] }))}
+                  >
+                    <Plus size={15} />{label('Add product', 'পণ্য যোগ করুন')}
+                  </button>
+                </div>
+                {form.items.length === 0 ? (
+                  <div className="purchase-empty">{label('Add at least one product.', 'অন্তত একটি পণ্য যোগ করুন।')}</div>
+                ) : (
+                  <div className="purchase-table-wrap">
+                    <table className="purchase-table purchase-line-table">
+                      <thead>
+                        <tr>
+                          <th>{label('Product', 'পণ্য')}</th>
+                          <th>{label('Quantity', 'পরিমাণ')}</th>
+                          <th>{label('Unit cost', 'একক মূল্য')}</th>
+                          <th>{label('Discount', 'ছাড়')}</th>
+                          <th>{label('Tax %', 'কর %')}</th>
+                          <th>{label('Line total', 'লাইন মোট')}</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.items.map((item) => {
+                          const product = productById.get(item.product_id)
+                          const gross = roundMoney(
+                            Number(item.quantity || 0) * Number(item.unit_cost || 0),
+                          )
+                          const taxable = Math.max(
+                            0,
+                            gross - Number(item.discount_amount || 0),
+                          )
+                          const lineTotal = taxable
+                            + roundMoney(taxable * Number(item.tax_rate || 0) / 100)
+                          const quantityStep = product
+                            ? `1e-${Math.min(product.decimal_places, 3)}`
+                            : '0.001'
+                          return (
+                            <tr key={item.rowId}>
+                              <td>
+                                <select
+                                  required
+                                  value={item.product_id}
+                                  onChange={(event) => selectProduct(item.rowId, event.target.value)}
+                                >
+                                  <option value="">{label('Select product', 'পণ্য নির্বাচন করুন')}</option>
+                                  {references.products.map((option: PurchaseProduct) => (
+                                    <option key={option.id} value={option.id}>
+                                      {option.product_name}{option.sku ? ` (${option.sku})` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                                {product && <small>{product.unit_name} ({product.unit_symbol})</small>}
+                              </td>
+                              <td>
+                                <input
+                                  required
+                                  type="number"
+                                  min={quantityStep}
+                                  step={quantityStep}
+                                  value={item.quantity}
+                                  onChange={(event) => updateLine(item.rowId, { quantity: event.target.value })}
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  required
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={item.unit_cost}
+                                  onChange={(event) => updateLine(item.rowId, { unit_cost: event.target.value })}
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={item.discount_amount}
+                                  onChange={(event) => updateLine(item.rowId, { discount_amount: event.target.value })}
+                                />
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="0.0001"
+                                  value={item.tax_rate}
+                                  onChange={(event) => updateLine(item.rowId, { tax_rate: event.target.value })}
+                                />
+                              </td>
+                              <td>{money(lineTotal)}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="purchase-icon-button"
+                                  aria-label={label('Remove product', 'পণ্য সরান')}
+                                  onClick={() => setForm((current) => ({
+                                    ...current,
+                                    items: current.items.filter((line) => line.rowId !== item.rowId),
+                                  }))}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="purchase-fields purchase-extra-fields">
+                  <label>
+                    <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.transport_charge}
+                      onChange={(event) => setForm((current) => ({ ...current, transport_charge: event.target.value }))}
+                    />
+                  </label>
+                  <label>
+                    <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.other_charges}
+                      onChange={(event) => setForm((current) => ({ ...current, other_charges: event.target.value }))}
+                    />
+                  </label>
+                  <label className="purchase-notes-field">
+                    <span>{label('Notes', 'নোট')}</span>
+                    <textarea
+                      rows={2}
+                      value={form.notes}
+                      onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
+                    />
+                  </label>
+                </div>
+                <div className="purchase-totals">
+                  <span>{label('Subtotal', 'উপমোট')} <strong>{money(totals.subtotal)}</strong></span>
+                  <span>{label('Discount', 'ছাড়')} <strong>- {money(totals.discount)}</strong></span>
+                  <span>{label('Tax', 'কর')} <strong>{money(totals.tax)}</strong></span>
+                  <span className="purchase-grand-total">{label('Total', 'সর্বমোট')} <strong>{money(totals.total)}</strong></span>
+                </div>
+              </div>
+
+              <footer className="purchase-form-actions">
+                <button type="button" className="purchase-secondary-button" onClick={() => setView('list')}>
+                  {label('Cancel', 'বাতিল')}
+                </button>
+                <button type="submit" className="purchase-primary-button" disabled={saving || posting}>
+                  <Save size={16} />{saving ? label('Saving…', 'সংরক্ষণ হচ্ছে…') : label('Save draft', 'খসড়া সংরক্ষণ')}
+                </button>
+                {currentPurchaseId && (
+                  <button
+                    type="button"
+                    className="purchase-post-button"
+                    disabled={saving || posting}
+                    onClick={() => void postDraft()}
+                  >
+                    {posting ? label('Posting…', 'পোস্ট হচ্ছে…') : label('Post purchase', 'ক্রয় পোস্ট করুন')}
+                  </button>
+                )}
+              </footer>
+            </>
+          ) : (
+            <div className="purchase-empty" role="alert">
+              {label(
+                'Purchase setup could not be loaded. Please retry.',
+                'ক্রয়ের তথ্য লোড করা যায়নি। আবার চেষ্টা করুন।',
+              )}
+              <button
+                type="button"
+                className="purchase-secondary-button"
+                onClick={() => setReferencesRetryKey((key) => key + 1)}
+              >
+                {label('Retry', 'আবার চেষ্টা করুন')}
+              </button>
+            </div>
+          )}
+        </form>
+      )}
+
+      {view === 'details' && selectedPurchase && (
+        <div className="purchase-card purchase-details">
+          <div className="purchase-details-toolbar">
+            <button type="button" className="purchase-back-button" onClick={() => setView('list')}>
+              <ArrowLeft size={16} />{label('Back to purchases', 'ক্রয়ে ফিরে যান')}
+            </button>
+            <button type="button" className="purchase-secondary-button" onClick={() => window.print()}>
+              <Printer size={16} />{label('Print purchase invoice', 'ক্রয় চালান প্রিন্ট')}
+            </button>
+          </div>
+          <div className="invoice-paper purchase-invoice-paper">
+            <div className="invoice-heading">
+              <div>
+                <h2>{label('Purchase Invoice', 'ক্রয় চালান')}</h2>
+                <p>{selectedPurchase.branch_name}</p>
+              </div>
+              <div className="invoice-number">
+                <strong>{selectedPurchase.purchase_number}</strong>
+                <span>{selectedPurchase.purchase_date}</span>
+                <span className={`purchase-status purchase-status-${selectedPurchase.purchase_status}`}>
+                  {selectedPurchase.purchase_status.replace('_', ' ')}
+                </span>
+              </div>
+            </div>
+            <div className="invoice-customer purchase-invoice-parties">
+              <div>
+                <span className="invoice-label">{label('SUPPLIER', 'সরবরাহকারী')}</span>
+                <strong>{selectedPurchase.supplier_name}</strong>
+              </div>
+              <div>
+                <span className="invoice-label">{label('SUPPLIER INVOICE', 'সরবরাহকারীর চালান')}</span>
+                <strong>{selectedPurchase.supplier_invoice_number || '—'}</strong>
+              </div>
+              <div>
+                <span className="invoice-label">{label('WAREHOUSE', 'গুদাম')}</span>
+                <strong>{selectedPurchase.warehouse_name}</strong>
+              </div>
+              {selectedPurchase.due_date && (
+                <div>
+                  <span className="invoice-label">{label('DUE DATE', 'পরিশোধের তারিখ')}</span>
+                  <strong>{selectedPurchase.due_date}</strong>
+                </div>
+              )}
+            </div>
+            <div className="purchase-table-wrap">
+              <table className="purchase-table">
+                <thead>
+                  <tr>
+                    <th>{label('Product', 'পণ্য')}</th>
+                    <th>{label('Quantity', 'পরিমাণ')}</th>
+                    <th>{label('Unit cost', 'একক মূল্য')}</th>
+                    <th>{label('Total unit cost', 'মোট পণ্যমূল্য')}</th>
+                    <th>{label('Tax', 'কর')}</th>
+                    <th>{label('Tax %', 'কর %')}</th>
+                    <th className="purchase-align-right">{label('Line total', 'লাইন মোট')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedPurchase.items.map((item) => {
+                    const quantity = Number(item.quantity)
+                    const unitCost = Number(item.unit_cost)
+                    return (
+                      <tr key={item.id}>
+                        <td>{item.product_name}</td>
+                        <td>{quantity.toLocaleString('en-IN')}</td>
+                        <td>{money(unitCost)}</td>
+                        <td>{money(quantity * unitCost)}</td>
+                        <td>{money(item.tax_amount)}</td>
+                        <td>{Number(item.tax_rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })}%</td>
+                        <td className="purchase-align-right">{money(item.line_total)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="invoice-summary">
+              <div>
+                <span>{label('Subtotal', 'উপমোট')}</span>
+                <strong>{money(selectedPurchase.subtotal)}</strong>
+              </div>
+              <div>
+                <span>{label('Discount', 'ছাড়')}</span>
+                <strong>{money(selectedPurchase.discount_amount)}</strong>
+              </div>
+              <div>
+                <span>{label('Tax', 'কর')}</span>
+                <strong>{money(selectedPurchase.tax_amount)}</strong>
+              </div>
+              <div>
+                <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
+                <strong>{money(selectedPurchase.transport_charge)}</strong>
+              </div>
+              <div>
+                <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
+                <strong>{money(selectedPurchase.other_charges)}</strong>
+              </div>
+              <div className="invoice-grand-total">
+                <span>{label('Total', 'সর্বমোট')}</span>
+                <strong>{money(selectedPurchase.total_amount)}</strong>
+              </div>
+            </div>
+            {selectedPurchase.notes && (
+              <p className="purchase-detail-notes">{selectedPurchase.notes}</p>
+            )}
+          </div>
+          {canManage && selectedPurchase.purchase_status === 'draft' && (
+            <div className="purchase-form-actions">
+              <button type="button" className="purchase-secondary-button" onClick={() => editDraft(selectedPurchase)}>
+                {label('Edit draft', 'খসড়া সম্পাদনা')}
+              </button>
+              <button
+                type="button"
+                className="purchase-post-button"
+                onClick={() => {
+                  setCurrentPurchaseId(selectedPurchase.id)
+                  void postDraftFor(selectedPurchase.id)
+                }}
+              >
+                {label('Post purchase', 'ক্রয় পোস্ট করুন')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

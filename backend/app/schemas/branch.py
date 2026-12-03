@@ -57,14 +57,24 @@ class BranchAdminAssignmentResponse(BaseModel):
     assignment: dict
 
 class BranchAdminCreateRequest(BaseModel):
-    full_name: str
+    full_name: str | None = None
     email: str
     phone: str | None = None
-    password: str
+    password: str | None = None
 
 
 class BranchAdminCreateResponse(BaseModel):
     admin: dict
+
+
+class BranchAdminEmailLookupRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class BranchAdminEmailLookupResponse(BaseModel):
+    exists: bool
+    is_active: bool
+
 
 class BranchAdminListResponse(BaseModel):
     admins: list[dict] = []

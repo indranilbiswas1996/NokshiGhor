@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { isAxiosError } from 'axios'
 import { LoaderCircle, UserRoundPlus, X } from 'lucide-react'
 import { branchApi } from '../api/branch'
+import { useBranchAdminEmailLookup } from '../hooks/useBranchAdminEmailLookup'
 
 interface CreateUnassignedBranchAdminProps {
   onClose: () => void
@@ -18,27 +19,51 @@ export default function CreateUnassignedBranchAdmin({
   const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const {
+    normalizedEmail,
+    emailIsValid,
+    lookup,
+    lookupIsCurrent,
+    existingUser,
+    checking: emailChecking,
+    error: emailLookupError,
+    clearLookup,
+  } = useBranchAdminEmailLookup(email, true)
 
   const handleCreate = async () => {
-    const trimmedEmail = email.trim()
     const trimmedPhone = phone.trim()
 
-    if (!fullName.trim() || !trimmedEmail || !password) {
-      setError('Name, email and password are required.')
-      return
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!emailIsValid) {
       setError('Enter a valid email address.')
       return
     }
 
-    if (trimmedPhone && !/^[6-9]\d{9}$/.test(trimmedPhone)) {
+    if (emailChecking || !lookupIsCurrent) {
+      setError('Wait for the email check to finish before continuing.')
+      return
+    }
+
+    if (emailLookupError) {
+      setError(emailLookupError)
+      return
+    }
+
+    if (existingUser && !lookup?.is_active) {
+      setError('This email belongs to an inactive account and cannot be assigned.')
+      return
+    }
+
+    if (!existingUser && (!fullName.trim() || !password)) {
+      setError('Name, email and password are required for a new account.')
+      return
+    }
+
+    if (!existingUser && trimmedPhone && !/^[6-9]\d{9}$/.test(trimmedPhone)) {
       setError('Enter a valid 10-digit Indian mobile number.')
       return
     }
 
-    if (password.length < 8) {
+    if (!existingUser && password.length < 8) {
       setError('Password must contain at least 8 characters.')
       return
     }
@@ -48,10 +73,10 @@ export default function CreateUnassignedBranchAdmin({
 
     try {
       await branchApi.createBranchAdmin({
-        full_name: fullName.trim(),
-        email: trimmedEmail,
-        phone: trimmedPhone || null,
-        password,
+        full_name: existingUser ? null : fullName.trim(),
+        email: normalizedEmail,
+        phone: existingUser ? null : trimmedPhone || null,
+        password: existingUser ? null : password,
       })
 
       onCreated()
@@ -100,56 +125,90 @@ export default function CreateUnassignedBranchAdmin({
 
         <div className="owner-profile-edit">
           <div>
-            <label htmlFor="unassigned-branch-admin-name">Full Name</label>
-            <input
-              id="unassigned-branch-admin-name"
-              type="text"
-              value={fullName}
-              onChange={(event) => setFullName(event.target.value)}
-              autoComplete="name"
-              disabled={saving}
-            />
-          </div>
-
-          <div>
             <label htmlFor="unassigned-branch-admin-email">Email</label>
             <input
               id="unassigned-branch-admin-email"
               type="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                if (existingUser) {
+                  setFullName('')
+                  setPhone('')
+                  setPassword('')
+                }
+                setEmail(event.target.value)
+                clearLookup()
+                setError('')
+              }}
               autoComplete="email"
               required
               disabled={saving}
             />
           </div>
 
-          <div>
-            <label htmlFor="unassigned-branch-admin-phone">Phone (Optional)</label>
-            <input
-              id="unassigned-branch-admin-phone"
-              type="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              autoComplete="tel"
-              inputMode="numeric"
-              maxLength={10}
-              disabled={saving}
-            />
-          </div>
+          {emailChecking && <p>Checking email...</p>}
 
-          <div>
-            <label htmlFor="unassigned-branch-admin-password">Password</label>
-            <input
-              id="unassigned-branch-admin-password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete="new-password"
-              minLength={8}
-              disabled={saving}
-            />
-          </div>
+          {lookupIsCurrent && existingUser && lookup?.is_active && (
+            <p className="page-notice success">
+              Existing active account found. Name, phone, and password are not
+              needed. This account will be added to Unassigned Branch Admins.
+            </p>
+          )}
+
+          {lookupIsCurrent && existingUser && !lookup?.is_active && (
+            <p className="page-notice error" role="alert">
+              This email belongs to an inactive account and cannot be added.
+            </p>
+          )}
+
+          {emailLookupError && (
+            <div className="page-notice error" role="alert">
+              {emailLookupError}
+            </div>
+          )}
+
+          {!existingUser && (
+            <>
+              <div>
+                <label htmlFor="unassigned-branch-admin-name">Full Name</label>
+                <input
+                  id="unassigned-branch-admin-name"
+                  type="text"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  autoComplete="name"
+                  disabled={saving}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="unassigned-branch-admin-phone">Phone (Optional)</label>
+                <input
+                  id="unassigned-branch-admin-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  autoComplete="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  disabled={saving}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="unassigned-branch-admin-password">Password</label>
+                <input
+                  id="unassigned-branch-admin-password"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={8}
+                  disabled={saving}
+                />
+              </div>
+            </>
+          )}
 
           {error && (
             <div className="page-notice error" role="alert">
@@ -171,7 +230,16 @@ export default function CreateUnassignedBranchAdmin({
             type="button"
             className="owner-profile-save"
             onClick={() => void handleCreate()}
-            disabled={saving || !fullName.trim() || !email.trim() || !password}
+            disabled={
+              saving ||
+              emailChecking ||
+              !emailIsValid ||
+              !lookupIsCurrent ||
+              Boolean(emailLookupError) ||
+              (existingUser
+                ? !lookup?.is_active
+                : !fullName.trim() || password.length < 8)
+            }
           >
             {saving ? (
               <LoaderCircle size={15} className="branch-spin" />
