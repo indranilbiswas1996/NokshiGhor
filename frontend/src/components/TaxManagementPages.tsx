@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Plus, RefreshCw, Pencil, CalendarDays, Calculator, Settings, FileText, Boxes, Layers3, Workflow, PackageCheck, X, Trash2, Building2, ChevronDown } from 'lucide-react'
-import { taxApi, type TaxType, type TaxComponent, type TaxProfile, type TaxProfileVersion, type GlobalTaxProfileVersion, type BusinessTaxProfileVersionAssignment } from '../api/tax'
-import { superAdminApi, type ManagedBusiness } from '../api/superAdmin'
+import { Plus, RefreshCw, Pencil, CalendarDays, Calculator, Settings, FileText, Boxes, Layers3, Workflow, PackageCheck, X, Trash2, Building2, ChevronDown, Search, QrCode } from 'lucide-react'
+import { taxApi, type TaxType, type TaxComponent, type TaxProfile, type TaxProfileVersion, type GlobalTaxProfileVersion, type BusinessTaxProfileVersionAssignment, type ProductTaxAssignment, type TaxMappingCategory, type TaxMappingRule, type TaxMappingRuleSet } from '../api/tax'
+import { productsApi, type BusinessProduct } from '../api/products'
 import './TaxManagementPages.css'
 
 interface Props {
   bengali?: boolean
   businessId: string | null
+  businessName: string | null
   canManage: boolean
+  canManageProductAssignments: boolean
   showSeparateBusinessAssignments: boolean
 }
 
@@ -16,6 +18,15 @@ interface VersionComponentDraft {
   component_code: string
   component_name: string
   tax_rate: number
+}
+
+interface QRCodeDetectorInstance {
+  detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]>
+}
+
+interface QRCodeDetectorConstructor {
+  new(options: { formats: string[] }): QRCodeDetectorInstance
+  getSupportedFormats(): Promise<string[]>
 }
 
 function getFreshProfileCode(profileCode: string, profiles: TaxProfile[]) {
@@ -29,6 +40,60 @@ function getFreshProfileCode(profileCode: string, profiles: TaxProfile[]) {
     suffix += 1
   } while (existingCodes.has(code.toLowerCase()))
   return code
+}
+
+function dateTimeLocalToISOString(value: string, timeZone: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
+  if (!match) throw new Error('Choose a valid effective date and time.')
+  const [, year, month, day, hour, minute] = match.map(Number)
+  const target = Date.UTC(year, month - 1, day, hour, minute)
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  let timestamp = target
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp))
+      .filter((part) => part.type !== 'literal')
+      .map((part) => [part.type, Number(part.value)]))
+    const represented = Date.UTC(
+      parts.year,
+      parts.month - 1,
+      parts.day,
+      parts.hour,
+      parts.minute,
+      parts.second,
+    )
+    const difference = target - represented
+    if (difference === 0) break
+    timestamp += difference
+  }
+  const result = formatter.formatToParts(new Date(timestamp))
+  const resultParts = Object.fromEntries(result
+    .filter((part) => part.type !== 'literal')
+    .map((part) => [part.type, Number(part.value)]))
+  if (
+    resultParts.year !== year
+    || resultParts.month !== month
+    || resultParts.day !== day
+    || resultParts.hour !== hour
+    || resultParts.minute !== minute
+  ) {
+    throw new Error(`That local time does not exist in ${timeZone}. Choose another time.`)
+  }
+  return new Date(timestamp).toISOString()
+}
+
+function localDateTimeMinimum() {
+  const date = new Date(Date.now() + 60_000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 const pages = [
@@ -50,8 +115,21 @@ function statusError(error: unknown) {
   return error instanceof Error ? error.message : 'Unable to complete the tax action.'
 }
 
-export default function TaxManagementPages({ bengali = false, businessId, canManage, showSeparateBusinessAssignments }: Props) {
-  const [page, setPage] = useState(canManage ? 'master' : 'business-versions')
+function normalizeManufacturerQr(value: string) {
+  const trimmedValue = value.trim()
+  try {
+    const url = new URL(trimmedValue)
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return `url:${url.host.toLocaleLowerCase()}${url.pathname === '/' ? '' : url.pathname}${url.search}${url.hash}`
+    }
+  } catch {
+    return `raw:${trimmedValue}`
+  }
+  return `raw:${trimmedValue}`
+}
+
+export default function TaxManagementPages({ bengali = false, businessId, businessName, canManage, canManageProductAssignments, showSeparateBusinessAssignments }: Props) {
+  const [page, setPage] = useState(canManage ? 'master' : canManageProductAssignments ? 'assignment' : 'business-versions')
   const [types, setTypes] = useState<TaxType[]>([])
   const [components, setComponents] = useState<TaxComponent[]>([])
   const [profiles, setProfiles] = useState<TaxProfile[]>([])
@@ -59,7 +137,6 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
   const [settings, setSettings] = useState<Record<string, unknown>>({})
   const [audit, setAudit] = useState<unknown[]>([])
   const [schedules, setSchedules] = useState<unknown[]>([])
-  const [assignmentHistory, setAssignmentHistory] = useState<unknown[]>([])
   const [salesReport, setSalesReport] = useState<Record<string, unknown> | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -85,8 +162,6 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
   const [componentRate, setComponentRate] = useState('')
   const [versionComponents, setVersionComponents] = useState<VersionComponentDraft[]>([])
   const [versionError, setVersionError] = useState('')
-  const [assignmentBusinesses, setAssignmentBusinesses] = useState<ManagedBusiness[]>([])
-  const [assignmentTargetBusinessId, setAssignmentTargetBusinessId] = useState(businessId ?? '')
   const [globalProfileVersions, setGlobalProfileVersions] = useState<GlobalTaxProfileVersion[]>([])
   const [businessProfileVersionAssignments, setBusinessProfileVersionAssignments] = useState<BusinessTaxProfileVersionAssignment[]>([])
   const [selectedGlobalVersionKey, setSelectedGlobalVersionKey] = useState('')
@@ -95,11 +170,110 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
   const [assignmentLoadedForBusinessId, setAssignmentLoadedForBusinessId] = useState('')
   const [globalVersionDropdownOpen, setGlobalVersionDropdownOpen] = useState(false)
   const globalVersionDropdownRef = useRef<HTMLDivElement>(null)
+  const [assignmentProducts, setAssignmentProducts] = useState<BusinessProduct[]>([])
+  const [productTaxAssignments, setProductTaxAssignments] = useState<ProductTaxAssignment[]>([])
+  const [productAssignmentLoading, setProductAssignmentLoading] = useState(false)
+  const [assigningProducts, setAssigningProducts] = useState(false)
+  const [unassigningProductId, setUnassigningProductId] = useState('')
+  const [productAssignmentMode, setProductAssignmentMode] = useState<'all' | 'selected'>('all')
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([])
+  const [productSearch, setProductSearch] = useState('')
+  const [productScannerOpen, setProductScannerOpen] = useState(false)
+  const [productScannerError, setProductScannerError] = useState('')
+  const productScannerVideoRef = useRef<HTMLVideoElement>(null)
+  const productQrImageInputRef = useRef<HTMLInputElement>(null)
+  const [productAssignmentVersionId, setProductAssignmentVersionId] = useState('')
 
-  const [mappingEnabled, setMappingEnabled] = useState(true)
-  const [mappingPreview, setMappingPreview] = useState<Record<string, unknown> | null>(null)
-  const [mappingProduct, setMappingProduct] = useState('')
-  const [mappingHsn, setMappingHsn] = useState('')
+  const [mappingRuleSets, setMappingRuleSets] = useState<TaxMappingRuleSet[]>([])
+  const [mappingRules, setMappingRules] = useState<TaxMappingRule[]>([])
+  const [mappingCategories, setMappingCategories] = useState<TaxMappingCategory[]>([])
+  const [mappingProducts, setMappingProducts] = useState<BusinessProduct[]>([])
+  const [mappingLoading, setMappingLoading] = useState(false)
+  const [mappingSaving, setMappingSaving] = useState(false)
+  const [removingMappingRuleId, setRemovingMappingRuleId] = useState('')
+  const [mappingNow, setMappingNow] = useState(() => Date.now())
+  const [mappingRuleSetCode, setMappingRuleSetCode] = useState('')
+  const [selectedMappingRuleSetId, setSelectedMappingRuleSetId] = useState('')
+  const [mappingMatchScope, setMappingMatchScope] = useState<TaxMappingRule['match_scope']>('product')
+  const [mappingRuleVersionId, setMappingRuleVersionId] = useState('')
+  const [mappingRuleProductIds, setMappingRuleProductIds] = useState<string[]>([])
+  const [mappingProductSearch, setMappingProductSearch] = useState('')
+  const [mappingRuleHsn, setMappingRuleHsn] = useState('')
+  const [mappingRuleCategoryId, setMappingRuleCategoryId] = useState('')
+  const [mappingEffectiveAt, setMappingEffectiveAt] = useState('')
+  const assignmentTargetBusinessId = businessId ?? ''
+
+  const applyProductQrCode = useCallback(async (scannedValue: string, reportNoMatch = true) => {
+    const trimmedValue = scannedValue.trim()
+    const normalizedValue = trimmedValue.toLocaleLowerCase()
+    const normalizedManufacturerValue = normalizeManufacturerQr(trimmedValue)
+    setProductScannerError('')
+
+    let products: BusinessProduct[]
+    try {
+      const productResponse = await productsApi.getProducts(assignmentTargetBusinessId)
+      products = productResponse.products
+      setAssignmentProducts(products)
+    } catch (caught) {
+      setProductScannerError(statusError(caught))
+      return
+    }
+
+    const matchedProduct = products.find((product) => (
+      product.sku.trim().toLocaleLowerCase() === normalizedValue
+      || product.barcode?.trim().toLocaleLowerCase() === normalizedValue
+      || (product.manufacturer_qr !== null
+        && normalizeManufacturerQr(product.manufacturer_qr) === normalizedManufacturerValue)
+    ))
+    if (matchedProduct) {
+      const matchedSku = matchedProduct.sku.trim().toLocaleLowerCase() === normalizedValue
+      const matchedBarcode = matchedProduct.barcode?.trim().toLocaleLowerCase() === normalizedValue
+      setProductSearch(matchedSku || matchedBarcode ? trimmedValue : matchedProduct.sku)
+      setSelectedProductIds((current) => (
+        current.includes(matchedProduct.id) ? current : [...current, matchedProduct.id]
+      ))
+      setProductScannerError('')
+    } else {
+      setProductSearch(trimmedValue)
+      if (reportNoMatch) setProductScannerError('No product matched this QR code.')
+    }
+  }, [assignmentTargetBusinessId])
+
+  const scanProductQrImage = useCallback(async (file: File) => {
+    const imageUrl = URL.createObjectURL(file)
+    try {
+      const image = new Image()
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve()
+        image.onerror = () => reject(new Error('The selected image could not be opened.'))
+        image.src = imageUrl
+      })
+
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('Unable to read the selected image.')
+      context.drawImage(image, 0, 0)
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+      const { default: decodeQr } = await import('jsqr')
+      const result = decodeQr(imageData.data, imageData.width, imageData.height, {
+        inversionAttempts: 'attemptBoth',
+      })
+      const scannedValue = result?.data.trim()
+      if (!scannedValue) {
+        setProductScannerError('No QR code was found in that image. Try again with a clearer image.')
+        return
+      }
+      await applyProductQrCode(scannedValue)
+    } catch (caught) {
+      setProductScannerError(
+        caught instanceof Error ? caught.message : 'Unable to read the selected QR image.',
+      )
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+    }
+  }, [applyProductQrCode])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -112,7 +286,6 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
       taxApi.getAudit(businessId),
       taxApi.listSchedules(businessId),
       taxApi.getSalesReport(businessId),
-      taxApi.getAssignmentHistory(businessId),
       taxApi.listProfileVersions(businessId),
     ])
 
@@ -123,8 +296,7 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
     if (results[4].status === 'fulfilled') setAudit(results[4].value.data.items)
     if (results[5].status === 'fulfilled') setSchedules(results[5].value.data.items)
     if (results[6].status === 'fulfilled') setSalesReport(results[6].value.data as Record<string, unknown>)
-    if (results[7].status === 'fulfilled') setAssignmentHistory(results[7].value.data.items)
-    if (results[8].status === 'fulfilled') setProfileVersions(results[8].value)
+    if (results[7].status === 'fulfilled') setProfileVersions(results[7].value)
 
     const firstError = results.find((result) => result.status === 'rejected')
     if (firstError?.status === 'rejected') setError(statusError(firstError.reason))
@@ -179,28 +351,134 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
   }, [globalVersionDropdownOpen])
 
   useEffect(() => {
+    if (!productScannerOpen) return
+
+    let cancelled = false
+    let animationFrameId: number | null = null
+    let stream: MediaStream | null = null
+
+    const stopStream = () => {
+      stream?.getTracks().forEach((track) => track.stop())
+      if (productScannerVideoRef.current) {
+        productScannerVideoRef.current.srcObject = null
+      }
+    }
+
+    const startScanner = async () => {
+      await Promise.resolve()
+      if (cancelled) return
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setProductScannerError('Live camera access is unavailable. Use the Scan QR button to take or choose a QR image.')
+        setProductScannerOpen(false)
+        return
+      }
+
+      try {
+        const Detector = (window as Window & { BarcodeDetector?: QRCodeDetectorConstructor }).BarcodeDetector
+        let detector: QRCodeDetectorInstance | null = null
+        if (Detector) {
+          try {
+            const supportedFormats = await Detector.getSupportedFormats()
+            if (supportedFormats.includes('qr_code')) detector = new Detector({ formats: ['qr_code'] })
+          } catch {
+            detector = null
+          }
+        }
+        const decodeQr = detector ? null : (await import('jsqr')).default
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' } },
+        })
+        if (cancelled) {
+          stopStream()
+          return
+        }
+
+        const video = productScannerVideoRef.current
+        if (!video) throw new Error('QR scanner camera view is unavailable.')
+
+        video.srcObject = stream
+        await video.play()
+        if (cancelled) return
+
+        const canvas = document.createElement('canvas')
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        if (!context) throw new Error('QR scanner image processing is unavailable.')
+        let lastScanAt = 0
+        const scanFrame = async () => {
+          if (cancelled) return
+
+          const now = performance.now()
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && now - lastScanAt >= 120) {
+            lastScanAt = now
+            try {
+              let scannedValue: string | undefined
+              if (detector) {
+                const results = await detector.detect(video)
+                scannedValue = results.find((result) => result.rawValue.trim())?.rawValue.trim()
+              } else {
+                canvas.width = video.videoWidth
+                canvas.height = video.videoHeight
+                context.drawImage(video, 0, 0, canvas.width, canvas.height)
+                const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+                scannedValue = decodeQr?.(imageData.data, imageData.width, imageData.height, {
+                  inversionAttempts: 'attemptBoth',
+                })?.data.trim()
+              }
+              if (cancelled) return
+              if (scannedValue) {
+                await applyProductQrCode(scannedValue)
+                setProductScannerOpen(false)
+                return
+              }
+            } catch {
+              if (cancelled) return
+              setProductScannerError('Unable to read the QR code. Close the scanner and try again.')
+              setProductScannerOpen(false)
+              return
+            }
+          }
+
+          if (!cancelled) {
+            animationFrameId = window.requestAnimationFrame(() => void scanFrame())
+          }
+        }
+
+        animationFrameId = window.requestAnimationFrame(() => void scanFrame())
+      } catch (caught) {
+        if (cancelled) return
+        setProductScannerError(
+          caught instanceof DOMException && ['NotAllowedError', 'PermissionDeniedError'].includes(caught.name)
+            ? 'Camera permission was denied. Allow camera access and try again.'
+            : 'Unable to start the QR scanner. Check camera access and try again.',
+        )
+        setProductScannerOpen(false)
+      }
+    }
+
+    void startScanner()
+    return () => {
+      cancelled = true
+      if (animationFrameId !== null) window.cancelAnimationFrame(animationFrameId)
+      stopStream()
+    }
+  }, [applyProductQrCode, productScannerOpen])
+
+  useEffect(() => {
     if (canManage) void load()
   }, [canManage, load])
 
   useEffect(() => {
-    if (page !== 'business-versions' || !canManage) return
+    if (!['business-versions', 'assignment'].includes(page) || !canManage) return
 
     let active = true
     setAssignmentCatalogLoading(true)
-    Promise.all([
-      superAdminApi.getBusinesses(),
-      taxApi.listGlobalProfileVersions(),
-    ])
-      .then(([businessResponse, versions]) => {
+    taxApi.listGlobalProfileVersions()
+      .then((versions) => {
         if (!active) return
-        const businesses = businessResponse.businesses.filter((business) => business.status === 'active')
-        setAssignmentBusinesses(businesses)
         setGlobalProfileVersions(versions)
-        setAssignmentTargetBusinessId((current) => {
-          if (businesses.some((business) => business.id === current)) return current
-          if (businesses.some((business) => business.id === businessId)) return businessId || ''
-          return businesses[0]?.id || ''
-        })
       })
       .catch((caught) => {
         if (active) setError(statusError(caught))
@@ -210,11 +488,11 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
       })
 
     return () => { active = false }
-  }, [page, canManage, businessId])
+  }, [page, canManage])
 
   useEffect(() => {
-    if (page !== 'business-versions') return
-    const targetBusinessId = canManage ? assignmentTargetBusinessId : businessId
+    if (!['business-versions', 'assignment'].includes(page)) return
+    const targetBusinessId = assignmentTargetBusinessId
     setBusinessProfileVersionAssignments([])
     setAssignmentLoadedForBusinessId('')
     setSelectedGlobalVersionKey('')
@@ -240,7 +518,39 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
       })
 
     return () => { active = false }
-  }, [page, canManage, businessId, assignmentTargetBusinessId])
+  }, [page, assignmentTargetBusinessId])
+
+  const productAssignmentBusinessId = assignmentTargetBusinessId
+  const productAssignmentAssignmentsLoading = assignmentLoading
+    || assignmentLoadedForBusinessId !== productAssignmentBusinessId
+
+  useEffect(() => {
+    if (page !== 'assignment' || !canManageProductAssignments || !productAssignmentBusinessId) {
+      return
+    }
+
+    let active = true
+    void Promise.resolve().then(async () => {
+      if (!active) return
+      setProductAssignmentLoading(true)
+      try {
+        const [productResponse, taxAssignments] = await Promise.all([
+          productsApi.getProducts(productAssignmentBusinessId),
+          taxApi.listProductTaxAssignments(productAssignmentBusinessId),
+        ])
+        if (!active) return
+        setAssignmentProducts(productResponse.products)
+        setProductTaxAssignments(taxAssignments)
+        setSelectedProductIds([])
+      } catch (caught) {
+        if (active) setError(statusError(caught))
+      } finally {
+        if (active) setProductAssignmentLoading(false)
+      }
+    })
+
+    return () => { active = false }
+  }, [page, canManageProductAssignments, productAssignmentBusinessId])
 
   const runAction = async (action: () => Promise<unknown>, success: string, tone: 'success' | 'disabled' = 'success'): Promise<boolean> => {
     if (!canManage) return false
@@ -500,20 +810,292 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
     }
   }
 
-  const previewMapping = async () => {
+  const refreshTaxMappingData = useCallback(async () => {
+    if (!businessId) return
+    setMappingLoading(true)
     setError('')
     try {
-      const response = await taxApi.previewMapping(businessId, { product_id: mappingProduct || undefined, hsn_sac_code: mappingHsn || undefined })
-      setMappingPreview(response.data as Record<string, unknown>)
+      const [mappingResponse, categoryResponse, productResponse, assignments] = await Promise.all([
+        taxApi.listTaxMappingData(businessId),
+        taxApi.listTaxMappingCategories(businessId),
+        productsApi.getProducts(businessId),
+        taxApi.listBusinessProfileVersionAssignments(businessId),
+      ])
+      setMappingRuleSets(mappingResponse.data.rule_sets)
+      setSelectedMappingRuleSetId((selectedId) => (
+        mappingResponse.data.rule_sets.some(
+          (ruleSet) => ruleSet.id === selectedId && ruleSet.rule_set_status === 'draft',
+        )
+          ? selectedId
+          : ''
+      ))
+      setMappingRules(mappingResponse.data.rules)
+      setMappingCategories(categoryResponse.data.items)
+      setMappingProducts(productResponse.products)
+      setBusinessProfileVersionAssignments(assignments)
+      setAssignmentLoadedForBusinessId(businessId)
     } catch (caught) {
       setError(statusError(caught))
+    } finally {
+      setMappingLoading(false)
+    }
+  }, [businessId])
+
+  const createMappingRuleSet = async () => {
+    if (!businessId || !mappingRuleSetCode.trim()) return
+    const normalizedCode = mappingRuleSetCode.trim().toUpperCase()
+    const nextVersion = Math.max(
+      ...mappingRuleSets
+        .filter((ruleSet) => ruleSet.rule_set_code.toUpperCase() === normalizedCode)
+        .map((ruleSet) => ruleSet.version_number),
+      0,
+    ) + 1
+    setMappingSaving(true)
+    setError('')
+    try {
+      const response = await taxApi.createTaxMappingRuleSet(businessId, {
+        rule_set_code: normalizedCode,
+        version_number: nextVersion,
+        manual_override_allowed: false,
+        conflict_policy: 'highest_priority',
+      })
+      setSelectedMappingRuleSetId(response.data.rule_set_id)
+      setMappingRuleSetCode('')
+      setMessage(`Draft mapping set ${normalizedCode} v${nextVersion} created.`)
+      setMessageTone('success')
+      await refreshTaxMappingData()
+      setSelectedMappingRuleSetId(response.data.rule_set_id)
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setMappingSaving(false)
     }
   }
+
+  const addTaxMappingRule = async () => {
+    if (!businessId || !selectedMappingRuleSetId || !mappingRuleVersionId) return
+    if (mappingMatchScope === 'product' && mappingRuleProductIds.length === 0) return
+    if (mappingMatchScope === 'hsn_sac' && !mappingRuleHsn.trim()) return
+    if ((mappingMatchScope === 'category' || mappingMatchScope === 'subcategory')
+      && !mappingRuleCategoryId) return
+
+    const productIds = mappingMatchScope === 'business_default'
+      ? mappingProducts
+        .filter((product) => !mappedProductIds.has(product.id))
+        .map((product) => product.id)
+      : mappingRuleProductIds
+    if (mappingMatchScope === 'business_default' && productIds.length === 0) {
+      setError('')
+      setMessage('All current products already have a product rule in this draft.')
+      setMessageTone('success')
+      return
+    }
+
+    setMappingSaving(true)
+    setError('')
+    try {
+      if (mappingMatchScope === 'product' || mappingMatchScope === 'business_default') {
+        await taxApi.createTaxMappingProductRules(businessId, {
+          rule_set_id: selectedMappingRuleSetId,
+          tax_profile_version_id: mappingRuleVersionId,
+          product_ids: productIds,
+        })
+        setMessage(`${productIds.length} product rule${productIds.length === 1 ? '' : 's'} added to the draft.`)
+      } else {
+        await taxApi.createTaxMappingRule(businessId, {
+          rule_set_id: selectedMappingRuleSetId,
+          tax_profile_version_id: mappingRuleVersionId,
+          match_scope: mappingMatchScope,
+          hsn_sac_code: mappingMatchScope === 'hsn_sac' ? mappingRuleHsn.trim() : undefined,
+          category_id: mappingMatchScope === 'category' || mappingMatchScope === 'subcategory'
+            ? mappingRuleCategoryId
+            : undefined,
+        })
+        setMessage('Mapping rule added to the draft.')
+      }
+      setMappingRuleProductIds([])
+      setMappingProductSearch('')
+      setMappingRuleHsn('')
+      setMappingRuleCategoryId('')
+      setMessageTone('success')
+      await refreshTaxMappingData()
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setMappingSaving(false)
+    }
+  }
+
+  const removeTaxMappingRule = async (rule: TaxMappingRule) => {
+    if (!businessId || !selectedMappingRuleSet) return
+    const target = rule.match_scope === 'product'
+      ? `${rule.product_name || 'Product'} · ${rule.product_sku || ''}`
+      : rule.match_scope === 'hsn_sac'
+        ? `HSN/SAC ${rule.hsn_sac_code}`
+        : rule.match_scope === 'category' || rule.match_scope === 'subcategory'
+          ? `${rule.match_scope} ${mappingCategoryLabel(rule.category_id || '')}`
+          : 'All products'
+    if (!window.confirm(
+      `Remove the ${target} rule from ${selectedMappingRuleSet.rule_set_code} v${selectedMappingRuleSet.version_number}?`,
+    )) return
+
+    setMappingSaving(true)
+    setRemovingMappingRuleId(rule.id)
+    setError('')
+    setMessage('')
+    try {
+      await taxApi.removeTaxMappingRule(businessId, rule.id)
+      setMappingRuleProductIds([])
+      setMessage('Mapping rule removed from the draft.')
+      setMessageTone('success')
+      await refreshTaxMappingData()
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setMappingSaving(false)
+      setRemovingMappingRuleId('')
+    }
+  }
+
+  const scheduleMappingRuleSet = async () => {
+    if (!businessId || !selectedMappingRuleSet || !mappingEffectiveAt) return
+    setMappingSaving(true)
+    setError('')
+    try {
+      const effectiveAt = dateTimeLocalToISOString(
+        mappingEffectiveAt,
+        String(settings.timezone_name || 'Asia/Kolkata'),
+      )
+      await taxApi.scheduleTaxMappingRuleSet(
+        businessId,
+        selectedMappingRuleSet.id,
+        effectiveAt,
+      )
+      setMessage(`${selectedMappingRuleSet.rule_set_code} v${selectedMappingRuleSet.version_number} scheduled.`)
+      setMessageTone('success')
+      setMappingEffectiveAt('')
+      await Promise.all([refreshTaxMappingData(), load()])
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : statusError(caught))
+    } finally {
+      setMappingSaving(false)
+    }
+  }
+
+  const cancelMappingRuleSetSchedule = async (ruleSet: TaxMappingRuleSet) => {
+    if (!businessId || !ruleSet.schedule_id) return
+    if (!window.confirm(`Cancel ${ruleSet.rule_set_code} v${ruleSet.version_number}? The previous mapping will remain in effect.`)) return
+    setMappingSaving(true)
+    setError('')
+    try {
+      await taxApi.cancelTaxMappingSchedule(businessId, ruleSet.schedule_id)
+      setMessage('Scheduled mapping change cancelled.')
+      setMessageTone('success')
+      await Promise.all([refreshTaxMappingData(), load()])
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setMappingSaving(false)
+    }
+  }
+
+  useEffect(() => {
+    if (page === 'mapping') void refreshTaxMappingData()
+  }, [page, refreshTaxMappingData])
+
+  useEffect(() => {
+    if (page !== 'mapping') return
+
+    const nextEffectiveAt = mappingRuleSets
+      .filter((ruleSet) => ruleSet.schedule_status === 'pending')
+      .map((ruleSet) => ruleSet.effective_from ? Date.parse(ruleSet.effective_from) : NaN)
+      .filter((effectiveAt) => Number.isFinite(effectiveAt) && effectiveAt > mappingNow)
+      .sort((left, right) => left - right)[0]
+    if (!nextEffectiveAt) return
+
+    const delay = Math.max(0, nextEffectiveAt - Date.now())
+    const timer = window.setTimeout(() => setMappingNow(Date.now()), Math.min(delay, 2_147_000_000))
+    return () => window.clearTimeout(timer)
+  }, [page, mappingRuleSets, mappingNow])
 
   const saveSettings = () => runAction(
     () => taxApi.saveSettings(businessId, settings),
     'Business tax settings updated',
   )
+
+  const selectedMappingRuleSet = mappingRuleSets.find(
+    (ruleSet) => ruleSet.id === selectedMappingRuleSetId,
+  )
+  const selectedMappingRules = mappingRules.filter(
+    (rule) => rule.rule_set_id === selectedMappingRuleSetId && rule.is_active,
+  )
+  const availableMappingCategories = mappingCategories.filter((category) => (
+    mappingMatchScope === 'category'
+      ? category.parent_id === null
+      : mappingMatchScope === 'subcategory'
+        ? category.parent_id !== null
+        : true
+  ))
+  const mappedProductIds = new Set(
+    selectedMappingRules
+      .filter((rule) => rule.match_scope === 'product')
+      .map((rule) => rule.product_id)
+      .filter((productId): productId is string => productId !== null),
+  )
+  const normalizedMappingProductSearch = mappingProductSearch.trim().toLocaleLowerCase()
+  const filteredMappingProducts = mappingProducts.filter((product) =>
+    !mappedProductIds.has(product.id)
+    && `${product.product_name} ${product.sku} ${product.barcode ?? ''} ${product.manufacturer_qr ?? ''}`
+      .toLocaleLowerCase()
+      .includes(normalizedMappingProductSearch))
+  const mappingCategoryLabel = (categoryId: string) => {
+    const category = mappingCategories.find((item) => item.id === categoryId)
+    if (!category) return 'Category unavailable'
+    if (!category.parent_id) return category.category_name
+    const parent = mappingCategories.find((item) => item.id === category.parent_id)
+    return parent ? `${parent.category_name} / ${category.category_name}` : category.category_name
+  }
+  const mappingVersionOptions = new Map<string, {
+    id: string
+    sourceBusinessId: string
+    profileCode: string
+    profileName: string
+    versionNumber: number
+    versionStatus: string
+    totalRate: number
+  }>()
+  profileVersions
+    .filter((version) => ['active', 'draft', 'scheduled'].includes(version.version_status))
+    .forEach((version) => {
+      const profile = profiles.find((item) => item.id === version.tax_profile_id)
+      if (!profile || !businessId) return
+      mappingVersionOptions.set(version.id, {
+        id: version.id,
+        sourceBusinessId: businessId,
+        profileCode: profile.profile_code,
+        profileName: profile.profile_name,
+        versionNumber: version.version_number,
+        versionStatus: version.version_status,
+        totalRate: profile.total_rate,
+      })
+    })
+  businessProfileVersionAssignments
+    .filter((assignment) => assignment.is_active
+      && ['active', 'scheduled'].includes(assignment.version_status))
+    .forEach((assignment) => {
+      mappingVersionOptions.set(assignment.tax_profile_version_id, {
+        id: assignment.tax_profile_version_id,
+        sourceBusinessId: assignment.source_business_id,
+        profileCode: assignment.profile_code,
+        profileName: assignment.profile_name,
+        versionNumber: assignment.version_number,
+        versionStatus: assignment.version_status,
+        totalRate: assignment.total_rate,
+      })
+    })
+  const sortedMappingVersionOptions = Array.from(mappingVersionOptions.values())
+    .sort((left, right) => left.profileCode.localeCompare(right.profileCode)
+      || right.versionNumber - left.versionNumber)
 
   const profileVersionGroups = Array.from(new Set(profileVersions.map((item) => item.tax_profile_id)))
     .map((profileId) => {
@@ -563,6 +1145,153 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
   const inactiveBusinessProfileVersionAssignments = displayedBusinessProfileVersionAssignments.filter(
     (assignment) => assignment.version_status !== 'active' || !assignment.is_active,
   )
+  const activeAssignedTaxVersions = businessProfileVersionAssignments.filter((assignment) =>
+    assignment.is_active && assignment.version_status === 'active')
+  const selectedSellingTaxVersion = activeAssignedTaxVersions.find(
+    (assignment) => assignment.tax_profile_version_id === productAssignmentVersionId,
+  )
+  const normalizedProductSearch = productSearch.trim().toLocaleLowerCase()
+  const filteredAssignmentProducts = assignmentProducts.filter((product) =>
+    `${product.product_name} ${product.sku} ${product.barcode ?? ''} ${product.manufacturer_qr ?? ''}`
+      .toLocaleLowerCase()
+      .includes(normalizedProductSearch))
+  const selectedProductCount = productAssignmentMode === 'all'
+    ? assignmentProducts.length
+    : selectedProductIds.length
+
+  const refreshProductAssignments = useCallback(async () => {
+    if (!productAssignmentBusinessId) return
+    setProductAssignmentLoading(true)
+    setError('')
+    try {
+      const [productResponse, taxAssignments] = await Promise.all([
+        productsApi.getProducts(productAssignmentBusinessId),
+        taxApi.listProductTaxAssignments(productAssignmentBusinessId),
+      ])
+      setAssignmentProducts(productResponse.products)
+      setProductTaxAssignments(taxAssignments)
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setProductAssignmentLoading(false)
+    }
+  }, [productAssignmentBusinessId])
+
+  useEffect(() => {
+    if (page !== 'assignment' || !productAssignmentBusinessId || productTaxAssignments.length === 0) return
+
+    const nextEffectiveAt = productTaxAssignments
+      .map((assignment) => assignment.next_mapping_effective_at)
+      .find((effectiveAt): effectiveAt is string => Boolean(effectiveAt))
+    if (!nextEffectiveAt) return
+
+    const delay = Math.max(0, new Date(nextEffectiveAt).getTime() - Date.now())
+    const timer = window.setTimeout(() => {
+      void refreshProductAssignments()
+    }, Math.min(delay, 2_147_000_000))
+
+    return () => window.clearTimeout(timer)
+  }, [page, productAssignmentBusinessId, productTaxAssignments, refreshProductAssignments])
+
+  const assignSellingTaxToProducts = async () => {
+    if (!canManageProductAssignments || !productAssignmentBusinessId || !selectedSellingTaxVersion) return
+    const targetProductIds = productAssignmentMode === 'all'
+      ? assignmentProducts.map((product) => product.id)
+      : selectedProductIds
+    if (targetProductIds.length === 0) return
+
+    if (productAssignmentMode === 'all' && !window.confirm(
+      `Assign ${selectedSellingTaxVersion.profile_code} v${selectedSellingTaxVersion.version_number} to all ${targetProductIds.length} products? Existing product tax assignments will be replaced.`,
+    )) return
+
+    setAssigningProducts(true)
+    setError('')
+    setMessage('')
+    let succeeded = 0
+    let failed = 0
+    let firstFailure = ''
+    const succeededProductIds: string[] = []
+    try {
+      for (const productId of targetProductIds) {
+        try {
+          await taxApi.assignProductTax(productAssignmentBusinessId, {
+            product_id: productId,
+            tax_profile_id: selectedSellingTaxVersion.tax_profile_id,
+            tax_profile_version_id: selectedSellingTaxVersion.tax_profile_version_id,
+            assignment_source: 'manual',
+            is_manual_override: true,
+          })
+          succeeded += 1
+          succeededProductIds.push(productId)
+        } catch (caught) {
+          failed += 1
+          if (!firstFailure) firstFailure = statusError(caught)
+        }
+      }
+
+      if (succeeded > 0) {
+        const succeededIds = new Set(succeededProductIds)
+        setSelectedProductIds((current) => current.filter((productId) => !succeededIds.has(productId)))
+        setProductSearch('')
+        setMessage(`Selling tax assigned to ${succeeded} product${succeeded === 1 ? '' : 's'}.`)
+        setMessageTone('success')
+        await refreshProductAssignments()
+      }
+      if (failed > 0) {
+        setError(`${failed} product${failed === 1 ? '' : 's'} could not be updated. ${firstFailure}`)
+      }
+    } finally {
+      setAssigningProducts(false)
+    }
+  }
+
+  const unassignProductTax = async (assignment: ProductTaxAssignment) => {
+    if (!productAssignmentBusinessId || !assignment.assignment_id) return
+    const confirmation = assignment.effective_mapping_rule_id
+      ? `Remove the direct selling tax assignment from ${assignment.product_name}? Its automatic mapping will remain in effect.`
+      : `Remove the selling tax from ${assignment.product_name}?`
+    if (!window.confirm(confirmation)) return
+
+    setUnassigningProductId(assignment.product_id)
+    setError('')
+    setMessage('')
+    try {
+      await taxApi.unassignProductTax(productAssignmentBusinessId, assignment.product_id)
+      setMessage(`Selling tax removed from ${assignment.product_name}.`)
+      setMessageTone('success')
+      await refreshProductAssignments()
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setUnassigningProductId('')
+    }
+  }
+
+  const removeAutomaticProductTax = async (assignment: ProductTaxAssignment) => {
+    if (!productAssignmentBusinessId || !assignment.effective_rule_set_id) return
+    const ruleSetName = `${assignment.effective_rule_set_code} v${assignment.effective_rule_set_version}`
+    if (!window.confirm(
+      `Remove ${ruleSetName} automatic tax mapping from ${assignment.product_name}? Other products will not be affected.`,
+    )) return
+
+    setUnassigningProductId(assignment.product_id)
+    setError('')
+    setMessage('')
+    try {
+      await taxApi.excludeProductFromTaxMappingRuleSet(
+        productAssignmentBusinessId,
+        assignment.effective_rule_set_id,
+        assignment.product_id,
+      )
+      setMessage(`Automatic tax mapping removed from ${assignment.product_name}.`)
+      setMessageTone('success')
+      await refreshProductAssignments()
+    } catch (caught) {
+      setError(statusError(caught))
+    } finally {
+      setUnassigningProductId('')
+    }
+  }
 
   const renderVersionCard = (item: TaxProfileVersion, isLatest: boolean) => {
     const profile = profiles.find((entry) => entry.id === item.tax_profile_id)
@@ -673,27 +1402,45 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
 
   const visiblePages = canManage
     ? pages
-    : pages
-      .filter((item) => item.key === 'business-versions')
-      .map((item) => ({ ...item, label: 'Business Assignments' }))
+    : pages.filter((item) => (
+      item.key === 'business-versions'
+      || (canManageProductAssignments && item.key === 'assignment')
+    )).map((item) => (
+      item.key === 'business-versions'
+        ? { ...item, label: 'Business Assignments' }
+        : item
+    ))
 
   return (
     <section className="tax-pages">
       <header className="tax-pages-heading">
         <div>
-          <span>{canManage ? 'Tax Management' : 'Business Assignments'}</span>
-          <h2>{canManage ? (bengali ? 'ট্যাক্স ব্যবস্থা' : 'Tax Configuration') : 'Business Assignments'}</h2>
+          <span>{canManage ? 'Tax Management' : canManageProductAssignments ? 'Tax Assignments' : 'Business Assignments'}</span>
+          <h2>{canManage ? (bengali ? 'ট্যাক্স ব্যবস্থা' : 'Tax Configuration') : canManageProductAssignments ? 'Tax Assignments' : 'Business Assignments'}</h2>
         </div>
         <div className="tax-heading-actions">
-          <span className={`tax-role-badge ${canManage ? 'manage' : ''}`}>{canManage ? 'Super Admin' : 'Read Only'}</span>
-          <button className="tax-secondary-button" onClick={() => canManage ? void load() : void refreshBusinessAssignments()} disabled={loading || assignmentLoading}><RefreshCw size={15} /> Refresh</button>
+          <span className={`tax-role-badge ${canManage || canManageProductAssignments ? 'manage' : ''}`}>{canManage ? 'Super Admin' : canManageProductAssignments ? 'Owner' : 'Read Only'}</span>
+          <button
+            className="tax-secondary-button"
+            onClick={() => {
+              if (page === 'assignment') {
+                if (canManage) void load()
+                void refreshProductAssignments()
+              } else if (canManage) {
+                void load()
+              } else {
+                void refreshBusinessAssignments()
+              }
+            }}
+            disabled={loading || assignmentLoading || productAssignmentLoading || assigningProducts || Boolean(unassigningProductId)}
+          ><RefreshCw size={15} /> Refresh</button>
         </div>
       </header>
 
       <nav className="tax-page-nav" aria-label="Tax Management pages">
         {visiblePages.map((item) => {
           const Icon = item.icon
-          return <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => setPage(item.key)}><Icon size={16}/><span>{item.label}</span></button>
+          return <button key={item.key} className={page === item.key ? 'active' : ''} onClick={() => { setProductScannerOpen(false); setPage(item.key) }}><Icon size={16}/><span>{item.label}</span></button>
         })}
       </nav>
 
@@ -812,105 +1559,88 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
 
       {page === 'business-versions' && (
         <article className="tax-content-card">
-          <div className="tax-card-title">
+          <div className="tax-card-title tax-business-context-title">
             <div><Building2 size={18}/><h3>Business Profile Version Assignments</h3></div>
+            <span className="tax-business-context-badge">
+              <Building2 size={14} aria-hidden="true"/>
+              {businessName || 'No business selected'}
+            </span>
           </div>
           {canManage && (
             <div className="tax-business-assignment-controls">
               <label>
-                <span>Business</span>
-                <select
-                  value={assignmentTargetBusinessId}
-                  onChange={(event) => {
-                    setAssignmentTargetBusinessId(event.target.value)
-                    setSelectedGlobalVersionKey('')
-                    setGlobalVersionDropdownOpen(false)
-                    setBusinessProfileVersionAssignments([])
-                    setAssignmentLoadedForBusinessId('')
-                    setAssignmentLoading(Boolean(event.target.value))
-                  }}
-                  disabled={assignmentCatalogLoading || assignmentLoading}
-                >
-                  <option value="">Select business</option>
-                  {assignmentBusinesses.map((business) => (
-                    <option key={business.id} value={business.id}>{business.business_name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Global Profile Version</span>
-                <div className="tax-profile-version-select" ref={globalVersionDropdownRef}>
-                  <button
-                    type="button"
-                    className="tax-profile-version-select-trigger"
-                    aria-haspopup="listbox"
-                    aria-expanded={globalVersionDropdownOpen}
-                    disabled={globalVersionDropdownDisabled}
-                    onClick={() => setGlobalVersionDropdownOpen((open) => !open)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') setGlobalVersionDropdownOpen(false)
-                    }}
-                  >
-                    <span className="tax-profile-version-select-value">
-                      {assignmentCatalogLoading
-                        ? 'Loading profile versions…'
-                        : assignmentLoading
-                          ? 'Loading business assignments…'
-                          : assignmentLoadedForBusinessId !== assignmentTargetBusinessId
-                            ? 'Business assignments unavailable'
-                            : selectedGlobalProfileVersion
-                              ? `${selectedGlobalProfileVersion.profile_code} v${selectedGlobalProfileVersion.version_number} · ${selectedGlobalProfileVersion.tax_type_name} · ${Number(selectedGlobalProfileVersion.total_rate)}% · Source: ${selectedGlobalProfileVersion.source_business_name}`
-                              : availableGlobalProfileVersions.length
-                                ? 'Select profile version'
-                                : 'No active unassigned versions'}
-                    </span>
-                    <ChevronDown size={15}/>
-                  </button>
-                  {globalVersionDropdownOpen && !globalVersionDropdownDisabled && (
-                    <div className="tax-profile-version-select-menu" role="listbox" aria-label="Global profile versions">
-                      {availableGlobalProfileVersions.map((version) => {
-                        const versionKey = `${version.source_business_id}:${version.id}`
-                        return (
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={selectedGlobalVersionKey === versionKey}
-                            className="tax-profile-version-select-option"
-                            key={versionKey}
-                            onClick={() => {
-                              setSelectedGlobalVersionKey(versionKey)
-                              setGlobalVersionDropdownOpen(false)
-                            }}
-                          >
-                            <span className="tax-profile-version-option-heading">
-                              <strong>{version.profile_code} v{version.version_number}</strong>
-                              <span>{version.tax_type_name} · {Number(version.total_rate)}%</span>
-                              <span className="tax-profile-version-option-source">Source: {version.source_business_name}</span>
-                            </span>
-                            <span className="tax-profile-version-component-badges">
-                              {version.components.map((component) => (
-                                <span
-                                  className="tax-profile-version-component-badge"
-                                  key={`${versionKey}:${component.tax_component_id}`}
-                                >
-                                  {component.component_code_snapshot} {Number(component.tax_rate)}%
-                                </span>
-                              ))}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
+                  <span>Global Profile Version</span>
+                  <div className="tax-profile-version-select" ref={globalVersionDropdownRef}>
+                    <button
+                      type="button"
+                      className="tax-profile-version-select-trigger"
+                      aria-haspopup="listbox"
+                      aria-expanded={globalVersionDropdownOpen}
+                      disabled={globalVersionDropdownDisabled}
+                      onClick={() => setGlobalVersionDropdownOpen((open) => !open)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setGlobalVersionDropdownOpen(false)
+                      }}
+                    >
+                      <span className="tax-profile-version-select-value">
+                        {assignmentCatalogLoading
+                          ? 'Loading profile versions…'
+                          : assignmentLoading
+                            ? 'Loading business assignments…'
+                            : assignmentLoadedForBusinessId !== assignmentTargetBusinessId
+                              ? 'Business assignments unavailable'
+                              : selectedGlobalProfileVersion
+                                ? `${selectedGlobalProfileVersion.profile_code} v${selectedGlobalProfileVersion.version_number} · ${selectedGlobalProfileVersion.tax_type_name} · ${Number(selectedGlobalProfileVersion.total_rate)}% · Source: ${selectedGlobalProfileVersion.source_business_name}`
+                                : availableGlobalProfileVersions.length
+                                  ? 'Select profile version'
+                                  : 'No active unassigned versions'}
+                      </span>
+                      <ChevronDown size={15}/>
+                    </button>
+                    {globalVersionDropdownOpen && !globalVersionDropdownDisabled && (
+                      <div className="tax-profile-version-select-menu" role="listbox" aria-label="Global profile versions">
+                        {availableGlobalProfileVersions.map((version) => {
+                          const versionKey = `${version.source_business_id}:${version.id}`
+                          return (
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={selectedGlobalVersionKey === versionKey}
+                              className="tax-profile-version-select-option"
+                              key={versionKey}
+                              onClick={() => {
+                                setSelectedGlobalVersionKey(versionKey)
+                                setGlobalVersionDropdownOpen(false)
+                              }}
+                            >
+                              <span className="tax-profile-version-option-heading">
+                                <strong>{version.profile_code} v{version.version_number}</strong>
+                                <span>{version.tax_type_name} · {Number(version.total_rate)}%</span>
+                                <span className="tax-profile-version-option-source">Source: {version.source_business_name}</span>
+                              </span>
+                              <span className="tax-profile-version-component-badges">
+                                {version.components.map((component) => (
+                                  <span
+                                    className="tax-profile-version-component-badge"
+                                    key={`${versionKey}:${component.tax_component_id}`}
+                                  >
+                                    {component.component_code_snapshot} {Number(component.tax_rate)}%
+                                  </span>
+                                ))}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
               </label>
               <button
                 type="button"
                 className="tax-primary-button"
                 onClick={() => void addBusinessProfileVersionAssignment()}
                 disabled={
-                  !canManage
-                  || !assignmentTargetBusinessId
+                  !assignmentTargetBusinessId
                   || assignmentCatalogLoading
                   || assignmentLoading
                   || assignmentLoadedForBusinessId !== assignmentTargetBusinessId
@@ -921,7 +1651,9 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
               </button>
             </div>
           )}
-          {assignmentLoading ? (
+          {!assignmentTargetBusinessId ? (
+            <div className="tax-empty">Use Switch Business to select a business.</div>
+          ) : assignmentLoading ? (
             <div className="tax-empty">Loading business assignments…</div>
           ) : showSeparateBusinessAssignments ? (
             <>
@@ -1042,24 +1774,693 @@ export default function TaxManagementPages({ bengali = false, businessId, canMan
       )}
 
       {page === 'assignment' && (
-        <article className="tax-content-card">
-          <div className="tax-card-title"><div><PackageCheck size={18}/><h3>Product-wise Tax Assignment</h3></div>{canManage&&<button className="tax-primary-button"><Plus size={14}/> Assign Tax</button>}</div>
-          <div className="tax-table"><table><thead><tr><th>Product</th><th>Tax Profile</th><th>Tax Rate</th><th>Status</th><th>Action</th></tr></thead><tbody>{assignmentHistory.map((record,index)=>{const item=record as Record<string,unknown>;const assigned=item.new_assignment as Record<string,unknown>|undefined;return <tr key={String(item.id??index)}><td>{String(assigned?.product??'Product')}</td><td>{String(assigned?.tax_profile_version_id?'GST-18':'—')}</td><td>18%</td><td><span className="tax-status-pill active">Active</span></td><td><button className="tax-icon-action"><Pencil size={14}/></button></td></tr>})}</tbody></table></div>
-        </article>
+        <div className="tax-page-grid">
+          <article className="tax-content-card">
+            <div className="tax-card-title tax-business-context-title">
+              <div><PackageCheck size={18}/><h3>Product-wise Selling Tax Assignment</h3></div>
+              <span className="tax-business-context-badge">
+                <Building2 size={14} aria-hidden="true"/>
+                {businessName || 'No business selected'}
+              </span>
+            </div>
+            <div className="tax-product-assignment-panel">
+              {productAssignmentBusinessId && (
+                <div className="tax-product-assignment-form">
+                  <label className="tax-product-version">
+                    <span>Selling Tax profile version</span>
+                    <select
+                      value={productAssignmentVersionId}
+                      onChange={(event) => setProductAssignmentVersionId(event.target.value)}
+                      disabled={productAssignmentAssignmentsLoading || activeAssignedTaxVersions.length === 0}
+                    >
+                      <option value="">
+                        {productAssignmentAssignmentsLoading
+                          ? 'Loading assigned Selling Tax versions…'
+                          : activeAssignedTaxVersions.length
+                            ? 'Select assigned Selling Tax'
+                            : 'No active assigned tax profiles'}
+                      </option>
+                      {activeAssignedTaxVersions.map((version) => (
+                        <option key={version.tax_profile_version_id} value={version.tax_profile_version_id}>
+                          {version.profile_code} v{version.version_number} · {version.tax_type_code} ({version.tax_type_name}) · {Number(version.total_rate)}%
+                        </option>
+                      ))}
+                    </select>
+                    {!productAssignmentAssignmentsLoading && activeAssignedTaxVersions.length === 0 && (
+                      <small className="tax-product-assignment-help">
+                        Assign an active profile version in Business Assignments.
+                      </small>
+                    )}
+                  </label>
+                  <div className="tax-product-assignment-actions">
+                    <div className="tax-product-assignment-mode" role="radiogroup" aria-label="Products to assign">
+                      <label>
+                        <input
+                          type="radio"
+                          name="product-assignment-mode"
+                          value="all"
+                          checked={productAssignmentMode === 'all'}
+                          onChange={() => { setProductScannerOpen(false); setProductAssignmentMode('all') }}
+                        />
+                        <span>All products <b>{assignmentProducts.length}</b></span>
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="product-assignment-mode"
+                          value="selected"
+                          checked={productAssignmentMode === 'selected'}
+                          onChange={() => setProductAssignmentMode('selected')}
+                        />
+                        <span>Select products</span>
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      className="tax-primary-button tax-product-assign-button"
+                      onClick={() => void assignSellingTaxToProducts()}
+                      disabled={
+                        !selectedSellingTaxVersion
+                        || selectedProductCount === 0
+                        || assignmentLoading
+                        || productAssignmentLoading
+                        || assigningProducts
+                        || Boolean(unassigningProductId)
+                      }
+                    >
+                      {assigningProducts
+                        ? <RefreshCw size={14} className="tax-spinning"/>
+                        : <Plus size={14}/>}
+                      {assigningProducts ? 'Assigning…' : `Assign to ${selectedProductCount || 0} product${selectedProductCount === 1 ? '' : 's'}`}
+                    </button>
+                  </div>
+                  {productAssignmentMode === 'selected' && (
+                    <div className="tax-product-picker">
+                      <input
+                        ref={productQrImageInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        hidden
+                        aria-label="Take or choose an image of a product QR code"
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0]
+                          event.currentTarget.value = ''
+                          if (file) {
+                            setProductScannerError('')
+                            void scanProductQrImage(file)
+                          }
+                        }}
+                      />
+                      <div className="tax-product-search-row">
+                        <label className="tax-product-search">
+                          <Search size={15} aria-hidden="true"/>
+                          <input
+                            type="search"
+                            value={productSearch}
+                            onChange={(event) => {
+                              setProductSearch(event.target.value)
+                              setProductScannerError('')
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter') return
+                              event.preventDefault()
+                              const scannedValue = event.currentTarget.value.trim()
+                              if (scannedValue) void applyProductQrCode(scannedValue, false)
+                            }}
+                            placeholder="Search products by name or SKU"
+                            aria-label="Search products by name or SKU"
+                          />
+                          {productSearch && (
+                            <button
+                              type="button"
+                              aria-label="Clear product search"
+                              onClick={() => { setProductSearch(''); setProductScannerError('') }}
+                            >
+                              <X size={14}/>
+                            </button>
+                          )}
+                        </label>
+                        <button
+                          type="button"
+                          className="tax-product-scan-button"
+                          onClick={() => {
+                            setProductScannerError('')
+                            if (productScannerOpen) {
+                              setProductScannerOpen(false)
+                            } else if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+                              productQrImageInputRef.current?.click()
+                            } else {
+                              setProductScannerOpen(true)
+                            }
+                          }}
+                          aria-pressed={productScannerOpen}
+                        >
+                          <QrCode size={15}/>
+                          {productScannerOpen ? 'Stop scan' : 'Scan QR'}
+                        </button>
+                      </div>
+                      {productScannerError && (
+                        <div className="tax-product-scanner-status" role="status">
+                          {productScannerError}
+                        </div>
+                      )}
+                      {productScannerOpen && (
+                        <div className="tax-product-scanner">
+                          <video
+                            ref={productScannerVideoRef}
+                            autoPlay
+                            muted
+                            playsInline
+                            aria-label="Product QR code camera preview"
+                          />
+                          <div className="tax-product-scanner-footer">
+                            <span><QrCode size={14}/> Point the camera at a product QR code</span>
+                            <button
+                              type="button"
+                              className="tax-product-scan-button"
+                              onClick={() => setProductScannerOpen(false)}
+                            >
+                              <X size={14}/> Close
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <div className="tax-product-picker-list">
+                        {filteredAssignmentProducts.map((product) => (
+                          <label key={product.id}>
+                            <input
+                              type="checkbox"
+                              checked={selectedProductIds.includes(product.id)}
+                              onChange={(event) => setSelectedProductIds((current) => (
+                                event.target.checked
+                                  ? [...current, product.id]
+                                  : current.filter((productId) => productId !== product.id)
+                              ))}
+                              disabled={assigningProducts}
+                            />
+                            <span>{product.product_name}</span>
+                            <small>{product.sku}</small>
+                          </label>
+                        ))}
+                        {filteredAssignmentProducts.length === 0 && (
+                          <div className="tax-empty">No matching products found.</div>
+                        )}
+                      </div>
+                      <small className="tax-product-selection-count">
+                        {selectedProductIds.length} product{selectedProductIds.length === 1 ? '' : 's'} selected
+                      </small>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </article>
+
+          <article className="tax-content-card">
+            <div className="tax-card-title">
+              <div><PackageCheck size={18}/><h3>Current Effective Product Tax</h3></div>
+              <span className="tax-product-assignment-count">{productTaxAssignments.length} products</span>
+            </div>
+            {!productAssignmentBusinessId ? (
+              <div className="tax-empty">Use Switch Business to select a business.</div>
+            ) : productAssignmentLoading || assignmentLoading ? (
+              <div className="tax-empty">Loading product tax assignments…</div>
+            ) : productTaxAssignments.length === 0 ? (
+              <div className="tax-empty">No products are available for this business.</div>
+            ) : (
+              <div className="tax-table">
+                <table>
+                  <thead>
+                    <tr><th>Product</th><th>SKU</th><th>Effective Selling Tax</th><th>Rate</th><th>Product Status</th><th>Action</th></tr>
+                  </thead>
+                  <tbody>
+                    {productTaxAssignments.map((assignment) => (
+                      <tr key={assignment.product_id}>
+                        <td>{assignment.product_name}</td>
+                        <td>{assignment.sku}</td>
+                        <td>
+                          {(assignment.effective_profile_code ?? assignment.profile_code)
+                            ? `${assignment.effective_profile_code ?? assignment.profile_code} v${assignment.effective_version_number ?? assignment.version_number}`
+                            : 'Not assigned'}
+                          {assignment.effective_mapping_rule_id && (
+                            <span className="tax-effective-mapping-details">
+                              <span className="tax-effective-mapping-badge">
+                                Automatic · {assignment.effective_rule_set_code} v{assignment.effective_rule_set_version}
+                              </span>
+                              {assignment.profile_code
+                                && assignment.tax_profile_version_id !== assignment.effective_tax_profile_version_id && (
+                                <small>Direct fallback: {assignment.profile_code} v{assignment.version_number}</small>
+                              )}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {(assignment.effective_total_rate ?? assignment.total_rate) === null
+                            ? '—'
+                            : `${Number(assignment.effective_total_rate ?? assignment.total_rate)}%`}
+                        </td>
+                        <td>
+                          <span className={`tax-status-pill ${assignment.is_active ? 'active' : 'inactive'}`}>
+                            {assignment.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="tax-product-tax-actions">
+                            {assignment.assignment_id && (
+                              <button
+                                type="button"
+                                className="tax-secondary-button tax-unassign-button"
+                                onClick={() => void unassignProductTax(assignment)}
+                                disabled={productAssignmentLoading || assigningProducts || Boolean(unassigningProductId)}
+                              >
+                                {unassigningProductId === assignment.product_id
+                                  ? <RefreshCw size={13} className="tax-spinning"/>
+                                  : <Trash2 size={13}/>}
+                                {assignment.effective_mapping_rule_id ? 'Remove direct' : 'Unassign'}
+                              </button>
+                            )}
+                            {canManage && assignment.effective_mapping_rule_id && assignment.effective_rule_set_id && (
+                              <button
+                                type="button"
+                                className="tax-secondary-button tax-unassign-button tax-remove-automatic-button"
+                                onClick={() => void removeAutomaticProductTax(assignment)}
+                                disabled={productAssignmentLoading || assigningProducts || Boolean(unassigningProductId)}
+                              >
+                                {unassigningProductId === assignment.product_id
+                                  ? <RefreshCw size={13} className="tax-spinning"/>
+                                  : <Trash2 size={13}/>}
+                                Remove Automatic
+                              </button>
+                            )}
+                            {!assignment.assignment_id && !assignment.effective_mapping_rule_id && '—'}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </article>
+        </div>
       )}
 
       {page === 'mapping' && (
-        <div className="tax-page-grid two">
-          <article className="tax-content-card">
-            <div className="tax-card-title"><div><Workflow size={18}/><h3>Automatic Mapping</h3></div><label className="tax-switch"><input type="checkbox" checked={mappingEnabled} onChange={()=>setMappingEnabled((value)=>!value)}/><span/></label></div>
-            <div className="tax-mapping-rule"><span>Category = Electronics</span><strong>GST-18</strong><b>Priority 1</b></div>
-            <div className="tax-mapping-rule"><span>Category = Food</span><strong>GST-5</strong><b>Priority 2</b></div>
+        <div className="tax-mapping-page">
+          <article className="tax-content-card tax-mapping-editor">
+            <div className="tax-card-title tax-business-context-title">
+              <div><Workflow size={18}/><h3>Schedule an automatic tax change</h3></div>
+              <div className="tax-heading-actions">
+                <span className="tax-business-context-badge">
+                  <Building2 size={14} aria-hidden="true"/>
+                  {businessName || 'No business selected'}
+                </span>
+                <button
+                  type="button"
+                  className="tax-secondary-button"
+                  onClick={() => void refreshTaxMappingData()}
+                  disabled={mappingLoading || mappingSaving}
+                ><RefreshCw size={14}/> Refresh</button>
+              </div>
+            </div>
+            <section className="tax-mapping-step">
+              <div className="tax-mapping-step-heading">
+                <span className="tax-mapping-step-number">1</span>
+                <div>
+                  <h4>Create or choose a draft</h4>
+                </div>
+              </div>
+              <div className="tax-mapping-draft-options">
+                <div className="tax-mapping-draft-option">
+                  <strong className="tax-mapping-draft-option-title">Create a new draft</strong>
+                  <div className="tax-mapping-create-row">
+                    <label className="tax-mapping-field">
+                      <span>New rule-set code</span>
+                      <input
+                        value={mappingRuleSetCode}
+                        onChange={(event) => setMappingRuleSetCode(event.target.value)}
+                        maxLength={60}
+                        placeholder="For example: GST-RATE-CHANGE-2027-04"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="tax-primary-button"
+                      onClick={() => void createMappingRuleSet()}
+                      disabled={mappingSaving || mappingLoading || !mappingRuleSetCode.trim()}
+                    ><Plus size={14}/> Create draft</button>
+                  </div>
+                </div>
+                <div className="tax-mapping-draft-option">
+                  <strong className="tax-mapping-draft-option-title">Choose an existing draft</strong>
+                  <label className="tax-mapping-field tax-mapping-existing-draft">
+                    <span>Draft to edit</span>
+                    <select
+                      value={selectedMappingRuleSetId}
+                      onChange={(event) => setSelectedMappingRuleSetId(event.target.value)}
+                      disabled={mappingLoading || mappingSaving}
+                    >
+                      <option value="">Choose a draft</option>
+                      {mappingRuleSets.filter((item) => item.rule_set_status === 'draft').map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.rule_set_code} v{item.version_number}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            <section className="tax-mapping-step">
+              <div className="tax-mapping-step-heading">
+                <span className="tax-mapping-step-number">2</span>
+                <div>
+                  <h4>Add a mapping rule</h4>
+                </div>
+              </div>
+              {!selectedMappingRuleSet && (
+                <p className="tax-mapping-inline-help">Choose a draft first.</p>
+              )}
+              <div className="tax-mapping-rule-panel">
+                <label className="tax-product-version tax-mapping-version">
+                  <span>Selling Tax profile version</span>
+                  <select
+                    value={mappingRuleVersionId}
+                    onChange={(event) => setMappingRuleVersionId(event.target.value)}
+                    disabled={mappingLoading || mappingSaving}
+                  >
+                    <option value="">
+                      {sortedMappingVersionOptions.length
+                        ? 'Select assigned Selling Tax'
+                        : 'No active assigned tax profiles'}
+                    </option>
+                    {sortedMappingVersionOptions.map((option) => (
+                      <option key={`${option.sourceBusinessId}:${option.id}`} value={option.id}>
+                        {option.profileCode} v{option.versionNumber} · {option.profileName} · {option.totalRate}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="tax-mapping-target-label">Apply this rule to</div>
+                <div className="tax-product-assignment-mode tax-mapping-target-modes" role="radiogroup" aria-label="Apply this rule to">
+                  <label>
+                    <input
+                      type="radio"
+                      name="mapping-rule-scope"
+                      value="business_default"
+                      checked={mappingMatchScope === 'business_default'}
+                      onChange={() => setMappingMatchScope('business_default')}
+                      disabled={mappingSaving}
+                    />
+                    <span>All products <b>{mappingProducts.length}</b></span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="mapping-rule-scope"
+                      value="product"
+                      checked={mappingMatchScope === 'product'}
+                      onChange={() => setMappingMatchScope('product')}
+                      disabled={mappingSaving}
+                    />
+                    <span>Select products <b>{mappingRuleProductIds.length}</b></span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="mapping-rule-scope"
+                      value="hsn_sac"
+                      checked={mappingMatchScope === 'hsn_sac'}
+                      onChange={() => {
+                        setMappingMatchScope('hsn_sac')
+                        setMappingRuleHsn('')
+                        setMappingRuleCategoryId('')
+                      }}
+                      disabled={mappingSaving}
+                    />
+                    <span>HSN/SAC</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="mapping-rule-scope"
+                      value="subcategory"
+                      checked={mappingMatchScope === 'subcategory'}
+                      onChange={() => {
+                        setMappingMatchScope('subcategory')
+                        setMappingRuleHsn('')
+                        setMappingRuleCategoryId('')
+                      }}
+                      disabled={mappingSaving}
+                    />
+                    <span>Subcategory</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="mapping-rule-scope"
+                      value="category"
+                      checked={mappingMatchScope === 'category'}
+                      onChange={() => {
+                        setMappingMatchScope('category')
+                        setMappingRuleHsn('')
+                        setMappingRuleCategoryId('')
+                      }}
+                      disabled={mappingSaving}
+                    />
+                    <span>Category</span>
+                  </label>
+                </div>
+                {mappingMatchScope === 'business_default' && (
+                  <p className="tax-mapping-inline-help">
+                    Creates individual rules for current products without an existing product rule. New products added later are not included.
+                  </p>
+                )}
+                {mappingMatchScope === 'product' && (
+                  <div className="tax-product-picker tax-mapping-product-picker">
+                    <label className="tax-product-search">
+                      <Search size={15} aria-hidden="true"/>
+                      <input
+                        type="search"
+                        value={mappingProductSearch}
+                        onChange={(event) => setMappingProductSearch(event.target.value)}
+                        placeholder="Search products by name or SKU"
+                        aria-label="Search products by name or SKU"
+                      />
+                      {mappingProductSearch && (
+                        <button
+                          type="button"
+                          aria-label="Clear product search"
+                          onClick={() => setMappingProductSearch('')}
+                        ><X size={14}/></button>
+                      )}
+                    </label>
+                    <div className="tax-product-picker-list">
+                      {filteredMappingProducts.map((product) => (
+                        <label key={product.id}>
+                          <input
+                            type="checkbox"
+                            checked={mappingRuleProductIds.includes(product.id)}
+                            onChange={(event) => setMappingRuleProductIds((current) => (
+                              event.target.checked
+                                ? [...current, product.id]
+                                : current.filter((productId) => productId !== product.id)
+                            ))}
+                            disabled={mappingLoading || mappingSaving}
+                          />
+                          <span>{product.product_name}</span>
+                          <small>{product.sku}</small>
+                        </label>
+                      ))}
+                      {filteredMappingProducts.length === 0 && (
+                        <div className="tax-empty">No unassigned matching products found.</div>
+                      )}
+                    </div>
+                    <small className="tax-product-selection-count">
+                      {mappingRuleProductIds.length} product{mappingRuleProductIds.length === 1 ? '' : 's'} selected
+                    </small>
+                  </div>
+                )}
+                {mappingMatchScope === 'hsn_sac' && (
+                  <label className="tax-mapping-field tax-mapping-scope-field">
+                    <span>HSN/SAC code</span>
+                    <input
+                      value={mappingRuleHsn}
+                      onChange={(event) => setMappingRuleHsn(event.target.value)}
+                      maxLength={20}
+                      placeholder="Enter HSN/SAC code"
+                    />
+                  </label>
+                )}
+                {(mappingMatchScope === 'category' || mappingMatchScope === 'subcategory') && (
+                  <label className="tax-mapping-field tax-mapping-scope-field">
+                    <span>{mappingMatchScope === 'subcategory' ? 'Subcategory' : 'Category'}</span>
+                    <select
+                      value={mappingRuleCategoryId}
+                      onChange={(event) => setMappingRuleCategoryId(event.target.value)}
+                      disabled={mappingLoading || mappingSaving}
+                    >
+                      <option value="">Select a {mappingMatchScope === 'subcategory' ? 'subcategory' : 'category'}</option>
+                      {availableMappingCategories.map((category) => (
+                        <option key={category.id} value={category.id}>
+                          {mappingCategoryLabel(category.id)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <button
+                type="button"
+                className="tax-primary-button tax-mapping-add-rule"
+                onClick={() => void addTaxMappingRule()}
+                disabled={
+                  mappingSaving
+                  || mappingLoading
+                  || !selectedMappingRuleSetId
+                  || !mappingRuleVersionId
+                  || (mappingMatchScope === 'product' && mappingRuleProductIds.length === 0)
+                  || (mappingMatchScope === 'hsn_sac' && !mappingRuleHsn.trim())
+                  || ((mappingMatchScope === 'category' || mappingMatchScope === 'subcategory')
+                    && !mappingRuleCategoryId)
+                }
+              ><Plus size={14}/> Add rule to draft</button>
+            </section>
+
+            <section className="tax-mapping-step tax-mapping-review-step">
+              <div className="tax-mapping-step-heading tax-mapping-review-heading">
+                <span className="tax-mapping-step-number">3</span>
+                <div className="tax-mapping-review-title">
+                  <h4>Review the rules</h4>
+                  {selectedMappingRuleSet && (
+                    <span className="tax-mapping-rule-set-badge">
+                      {selectedMappingRuleSet.rule_set_code} v{selectedMappingRuleSet.version_number}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {selectedMappingRuleSet ? (
+                <div className="tax-mapping-rule-list">
+                  {selectedMappingRules.length > 0 ? selectedMappingRules.map((rule) => {
+                    const target = rule.match_scope === 'product'
+                      ? `${rule.product_name || 'Product'} · ${rule.product_sku || ''}`
+                      : rule.match_scope === 'hsn_sac'
+                        ? `HSN/SAC = ${rule.hsn_sac_code}`
+                        : rule.match_scope === 'category' || rule.match_scope === 'subcategory'
+                          ? `${rule.match_scope} = ${mappingCategoryLabel(rule.category_id || '')}`
+                          : 'Business default'
+                    return (
+                      <div className="tax-mapping-rule" key={rule.id}>
+                        <div className="tax-mapping-rule-info">
+                          <span className="tax-mapping-rule-target">{target}</span>
+                          <strong>{rule.profile_code} v{rule.version_number}</strong>
+                          <b>Priority {rule.priority}</b>
+                        </div>
+                        <button
+                          type="button"
+                          className="tax-mapping-rule-remove"
+                          aria-label={`Remove rule for ${target}`}
+                          title="Remove rule"
+                          onClick={() => void removeTaxMappingRule(rule)}
+                          disabled={mappingSaving || mappingLoading}
+                        >
+                          {removingMappingRuleId === rule.id
+                            ? <RefreshCw size={15} className="tax-spinning"/>
+                            : <Trash2 size={15}/>}
+                        </button>
+                      </div>
+                    )
+                  }) : <div className="tax-mapping-empty">No active rules. Add at least one rule before scheduling.</div>}
+                </div>
+              ) : (
+                <div className="tax-mapping-empty">Select a draft to review its rules here.</div>
+              )}
+            </section>
+
+            <section className="tax-mapping-step tax-mapping-schedule-step">
+              <div className="tax-mapping-step-heading">
+                <span className="tax-mapping-step-number">4</span>
+                <div>
+                  <h4>Choose when the change takes effect</h4>
+                </div>
+              </div>
+              <div className="tax-mapping-schedule">
+                <label className="tax-mapping-field">
+                  <span>Effective date and time</span>
+                  <input
+                    type="datetime-local"
+                    min={localDateTimeMinimum()}
+                    value={mappingEffectiveAt}
+                    onChange={(event) => setMappingEffectiveAt(event.target.value)}
+                    disabled={mappingSaving}
+                  />
+                  <small>Time zone: {String(settings.timezone_name || 'Asia/Kolkata')}</small>
+                </label>
+                <button
+                  type="button"
+                  className="tax-primary-button"
+                  onClick={() => void scheduleMappingRuleSet()}
+                  disabled={
+                    mappingSaving
+                    || mappingLoading
+                    || !selectedMappingRuleSetId
+                    || selectedMappingRules.length === 0
+                    || !mappingEffectiveAt
+                  }
+                ><CalendarDays size={14}/> Schedule this change</button>
+              </div>
+            </section>
           </article>
+
           <article className="tax-content-card">
-            <div className="tax-card-title"><div><Workflow size={18}/><h3>Mapping Preview</h3></div></div>
-            <div className="tax-inline-add"><input value={mappingProduct} onChange={(event)=>setMappingProduct(event.target.value)} placeholder="Product ID"/><input value={mappingHsn} onChange={(event)=>setMappingHsn(event.target.value)} placeholder="HSN/SAC"/><button onClick={previewMapping}>Preview</button></div>
-            {mappingPreview&&<pre className="tax-preview">{JSON.stringify(mappingPreview,null,2)}</pre>}
+            <div className="tax-card-title">
+              <div><CalendarDays size={18}/><h3>Scheduled mappings</h3></div>
+            </div>
+            {mappingLoading ? <div className="tax-empty">Loading mapping rules…</div> : (
+              mappingRuleSets.filter((ruleSet) => ruleSet.rule_set_status !== 'draft').length > 0 ? mappingRuleSets.filter((ruleSet) => ruleSet.rule_set_status !== 'draft').map((ruleSet) => {
+                const effectiveAt = ruleSet.effective_from ? Date.parse(ruleSet.effective_from) : NaN
+                const executed = ruleSet.schedule_status === 'activated'
+                  || (ruleSet.schedule_status === 'pending' && Number.isFinite(effectiveAt) && effectiveAt <= mappingNow)
+                const cancelled = ruleSet.schedule_status === 'cancelled'
+                  || ruleSet.rule_set_status === 'cancelled'
+                const statusLabel = executed
+                  ? 'Executed'
+                  : cancelled
+                    ? 'Cancelled'
+                    : ruleSet.schedule_status === 'pending'
+                      ? 'Scheduled'
+                      : ruleSet.rule_set_status
+                return (
+                  <div className="tax-mapping-scheduled-item" key={ruleSet.id}>
+                    <div className="tax-mapping-scheduled-copy">
+                      <strong>{ruleSet.rule_set_code} v{ruleSet.version_number}</strong>
+                      <span className={`tax-status-pill ${executed || ruleSet.rule_set_status === 'active' ? 'active' : 'inactive'}`}>
+                        {statusLabel}
+                      </span>
+                      <small>
+                        {ruleSet.effective_from ? `Effective ${new Date(ruleSet.effective_from).toLocaleString()}` : 'No effective time set'}
+                        {ruleSet.schedule_status === 'pending' && !executed ? ' · awaiting effective time' : ''}
+                      </small>
+                    </div>
+                    {ruleSet.schedule_status === 'pending' && !executed && ruleSet.schedule_id && (
+                      <button
+                        type="button"
+                        className="tax-secondary-button"
+                        onClick={() => void cancelMappingRuleSetSchedule(ruleSet)}
+                        disabled={mappingSaving}
+                      >Cancel</button>
+                    )}
+                    <small className="tax-mapping-scheduled-rules">
+                      {mappingRules.filter((rule) => rule.rule_set_id === ruleSet.id).length} rules
+                    </small>
+                  </div>
+                )
+              }) : <div className="tax-mapping-empty">No scheduled tax changes yet.</div>
+            )}
           </article>
+
         </div>
       )}
 

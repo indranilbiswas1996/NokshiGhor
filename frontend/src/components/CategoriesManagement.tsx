@@ -40,6 +40,7 @@ export default function CategoriesManagement({
   const [subcategoryCode, setSubcategoryCode] = useState('')
   const [subcategoryName, setSubcategoryName] = useState('')
   const [searchText, setSearchText] = useState('')
+  const [assignmentSearchText, setAssignmentSearchText] = useState('')
   const [addingSubcategoryTo, setAddingSubcategoryTo] = useState<string | null>(null)
   const [editing, setEditing] = useState<EditTarget | null>(null)
   const [loading, setLoading] = useState(true)
@@ -328,10 +329,11 @@ export default function CategoriesManagement({
       subcategories: categoryMatches ? category.subcategories : matchingSubcategories,
     }]
   })
+  const normalizedAssignmentSearch = assignmentSearchText.trim().toLocaleLowerCase()
   const filteredAssignments = assignments.filter((assignment) => (
     `${assignment.category_code} ${assignment.category_name}`
       .toLocaleLowerCase()
-      .includes(normalizedSearch)
+      .includes(normalizedAssignmentSearch)
   ))
 
   return (
@@ -686,23 +688,46 @@ export default function CategoriesManagement({
             </div>
           </div>
           <div className="category-assignment-content">
-            <label className="category-business-select">
-              <span>{bengali ? 'ব্যবসা' : 'Business'}</span>
-              <select
-                value={selectedBusinessId}
-                onChange={(event) => {
-                  setSelectedBusinessId(event.target.value)
-                  setAssignments([])
-                  setAssignmentsLoading(true)
-                  setError('')
-                }}
-                disabled={businesses.length === 0}
-              >
-                {businesses.map((business) => (
-                  <option value={business.id} key={business.id}>{business.business_name}</option>
-                ))}
-              </select>
-            </label>
+            <div className="category-assignment-controls">
+              <label className="category-business-select">
+                <span>{bengali ? 'ব্যবসা' : 'Business'}</span>
+                <select
+                  value={selectedBusinessId}
+                  onChange={(event) => {
+                    setSelectedBusinessId(event.target.value)
+                    setAssignments([])
+                    setAssignmentsLoading(true)
+                    setError('')
+                  }}
+                  disabled={businesses.length === 0}
+                >
+                  {businesses.map((business) => (
+                    <option value={business.id} key={business.id}>{business.business_name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="category-assignment-search">
+                <span>{bengali ? 'ক্যাটাগরি কোড বা নাম খুঁজুন' : 'Search category code or category name'}</span>
+                <div className="category-assignment-search-input">
+                  <Search size={15} aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={assignmentSearchText}
+                    onChange={(event) => setAssignmentSearchText(event.target.value)}
+                    placeholder={bengali ? 'ক্যাটাগরি কোড বা নাম লিখুন' : 'Enter category code or name'}
+                  />
+                  {assignmentSearchText && (
+                    <button
+                      type="button"
+                      onClick={() => setAssignmentSearchText('')}
+                      aria-label={bengali ? 'ক্যাটাগরি অনুসন্ধান মুছুন' : 'Clear category search'}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </label>
+            </div>
             {businesses.length === 0 ? (
               <div className="categories-empty">
                 {bengali ? 'কোনো সক্রিয় ব্যবসা পাওয়া যায়নি।' : 'No active businesses are available.'}

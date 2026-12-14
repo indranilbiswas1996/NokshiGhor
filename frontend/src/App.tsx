@@ -613,6 +613,7 @@ useEffect(() => {
   const showSeparateBusinessAssignments = ['owner', 'admin', 'branch admin']
     .includes(authenticatedBusiness?.role_name.trim().toLowerCase() ?? '')
   const canManageBranding = authenticatedUser?.is_super_admin === true
+  const canEditBusinessInformation = isSuperAdmin || isBusinessOwner
 if (passwordResetToken) {
   return (
     <PasswordResetPage
@@ -1018,7 +1019,9 @@ if (!authenticatedBusiness) {
             activePage !== 'Tax Management' && activePage !== 'Accounts' &&
             activePage !== 'Profile' && activePage !== 'Business Types' &&
             activePage !== 'Product Units' && activePage !== 'Categories' &&
-            activePage !== 'Product Variants' && activePage !== 'Brand Management' && (
+            activePage !== 'Products' &&
+            activePage !== 'Product Variants' && activePage !== 'Brand Management' &&
+            activePage !== 'Super Admin' && (
               <div className="page-notice">
                 <strong>{bengali ? pageNames[activePage] : activePage}</strong>
                 <span>
@@ -1030,9 +1033,12 @@ if (!authenticatedBusiness) {
             )}
           {activePage === 'Tax Management' && (authenticatedUser?.is_super_admin === true || Boolean(authenticatedBusiness)) && (
             <TaxManagementPages
+              key={authenticatedBusiness?.id ?? 'super-admin'}
               bengali={bengali}
               businessId={authenticatedBusiness?.id || null}
+              businessName={authenticatedBusiness?.business_name || null}
               canManage={authenticatedUser?.is_super_admin === true}
+              canManageProductAssignments={isSuperAdmin || isBusinessOwner}
               showSeparateBusinessAssignments={showSeparateBusinessAssignments}
             />
           )}
@@ -1099,7 +1105,6 @@ if (!authenticatedBusiness) {
               key={isSuperAdmin ? 'super-admin' : `${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole}`}
               bengali={bengali}
               canManage={canManageBrandManagement}
-              canSelectBusiness={isSuperAdmin}
               businessId={authenticatedBusiness?.id ?? null}
             />
           )}
@@ -1554,8 +1559,12 @@ if (!authenticatedBusiness) {
                   <h2>{bengali ? 'দোকান ও ব্যবসার তথ্য' : 'Business Information'}</h2>
                   <p>
                     {bengali
-                      ? 'আপনার দোকানের প্রয়োজনীয় তথ্য পরিচালনা করুন'
-                      : 'Manage your shop details and invoice information'}
+                      ? (canEditBusinessInformation
+                        ? 'আপনার দোকানের প্রয়োজনীয় তথ্য পরিচালনা করুন'
+                        : 'আপনার দোকানের তথ্য দেখুন')
+                      : (canEditBusinessInformation
+                        ? 'Manage your shop details and invoice information'
+                        : 'View your shop details and invoice information')}
                   </p>
                 </div>
               </div>
@@ -1563,86 +1572,116 @@ if (!authenticatedBusiness) {
               <div className="branding-fields">
                 <div className="branding-field">
                   <label>Shop Name</label>
-                  <input
-                    value={businessSettings.shopName}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, shopName: e.target.value })
-                    }
-                    placeholder="NokshiGhor"
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      value={businessSettings.shopName}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, shopName: e.target.value })
+                      }
+                      placeholder="NokshiGhor"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.shopName || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>Business Type</label>
-                  <input
-                    value={businessSettings.businessType}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, businessType: e.target.value })
-                    }
-                    placeholder="Electrical & Interior"
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      value={businessSettings.businessType}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, businessType: e.target.value })
+                      }
+                      placeholder="Electrical & Interior"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.businessType || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>Phone Number</label>
-                  <input
-                    type="tel"
-                    value={businessSettings.phone}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, phone: e.target.value })
-                    }
-                    placeholder="Shop contact number"
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      type="tel"
+                      value={businessSettings.phone}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, phone: e.target.value })
+                      }
+                      placeholder="Shop contact number"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.phone || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>Email Address</label>
-                  <input
-                    type="email"
-                    value={businessSettings.email}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, email: e.target.value })
-                    }
-                    placeholder="business@example.com"
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      type="email"
+                      value={businessSettings.email}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, email: e.target.value })
+                      }
+                      placeholder="business@example.com"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.email || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>Shop Address</label>
-                  <textarea
-                    value={businessSettings.address}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, address: e.target.value })
-                    }
-                    placeholder="Enter complete shop address"
-                    rows={3}
-                  />
+                  {canEditBusinessInformation ? (
+                    <textarea
+                      value={businessSettings.address}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, address: e.target.value })
+                      }
+                      placeholder="Enter complete shop address"
+                      rows={3}
+                    />
+                  ) : (
+                    <div className="business-info-value business-info-address">{businessSettings.address || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>GSTIN</label>
-                  <input
-                    value={businessSettings.gstin}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, gstin: e.target.value.toUpperCase() })
-                    }
-                    placeholder="Enter GSTIN"
-                    maxLength={15}
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      value={businessSettings.gstin}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, gstin: e.target.value.toUpperCase() })
+                      }
+                      placeholder="Enter GSTIN"
+                      maxLength={15}
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.gstin || '-'}</div>
+                  )}
                 </div>
 
                 <div className="branding-field">
                   <label>Invoice Footer Message</label>
-                  <input
-                    value={businessSettings.invoiceFooter}
-                    onChange={(e) =>
-                      setBusinessSettings({ ...businessSettings, invoiceFooter: e.target.value })
-                    }
-                    placeholder="Thank you for your business!"
-                  />
+                  {canEditBusinessInformation ? (
+                    <input
+                      value={businessSettings.invoiceFooter}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, invoiceFooter: e.target.value })
+                      }
+                      placeholder="Thank you for your business!"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.invoiceFooter || '-'}</div>
+                  )}
                 </div>
               </div>
-                            <div className="branding-actions">
+              
+              {canEditBusinessInformation && (
+              <div className="branding-actions">
                 <button
                   className="primary-button"
                   onClick={() => {
@@ -1667,6 +1706,7 @@ if (!authenticatedBusiness) {
                   Reset to Default
                 </button>
               </div>
+              )}
             </section>
           )}
           <footer className="page-footer">

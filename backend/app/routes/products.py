@@ -154,6 +154,26 @@ def add_business_product_image(
     )
 
 
+@router.patch(
+    "/businesses/{business_id}/products/{product_id}/images/{image_id}/primary",
+    response_model=ProductImageResponse,
+)
+def set_business_product_image_primary(
+    business_id: UUID,
+    product_id: UUID,
+    image_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+):
+    return product_service.set_product_image_primary(
+        db=db,
+        actor_user_id=str(current_user["id"]),
+        business_id=str(business_id),
+        product_id=str(product_id),
+        image_id=str(image_id),
+    )
+
+
 @router.delete(
     "/businesses/{business_id}/products/{product_id}/images/{image_id}",
     status_code=status.HTTP_204_NO_CONTENT,

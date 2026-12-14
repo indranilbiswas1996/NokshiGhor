@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -35,3 +36,32 @@ class InventorySummaryResponse(BaseModel):
 class InventoryListResponse(BaseModel):
     items: list[InventoryItemResponse]
     summary: InventorySummaryResponse
+
+
+class ProductStockTransactionSourceResponse(BaseModel):
+    transaction_id: UUID
+    movement_type: str
+    movement_at: datetime
+    quantity: Decimal
+    unit_decimal_places: int
+    unit_symbol: str
+
+
+class ProductStockTransactionResponse(BaseModel):
+    transaction_id: UUID
+    movement_type: Literal["purchase_in", "sale_out"]
+    movement_at: datetime
+    branch_id: UUID
+    branch_name: str
+    quantity: Decimal
+    unit_decimal_places: int
+    unit_symbol: str
+    unit_cost: Decimal
+    total_cost: Decimal
+    available_quantity: Decimal | None
+    sources: list[ProductStockTransactionSourceResponse]
+    profit: Decimal | None
+
+
+class ProductStockTransactionsResponse(BaseModel):
+    transactions: list[ProductStockTransactionResponse]

@@ -34,11 +34,46 @@ export interface InventoryListResponse {
   summary: InventorySummary
 }
 
+export interface ProductStockTransaction {
+  transaction_id: string
+  movement_type: 'purchase_in' | 'sale_out'
+  movement_at: string
+  branch_id: string
+  branch_name: string
+  quantity: number | string
+  unit_decimal_places: number
+  unit_symbol: string
+  unit_cost: number | string
+  total_cost: number | string
+  available_quantity: number | string | null
+  sources: ProductStockTransactionSource[]
+  profit: number | string | null
+}
+
+export interface ProductStockTransactionSource {
+  transaction_id: string
+  movement_type: string
+  movement_at: string
+  quantity: number | string
+  unit_decimal_places: number
+  unit_symbol: string
+}
+
+export interface ProductStockTransactionsResponse {
+  transactions: ProductStockTransaction[]
+}
+
 export const inventoryApi = {
   async getInventory(branchId?: string | null): Promise<InventoryListResponse> {
     const response = await apiClient.get<InventoryListResponse>('/inventory', {
       params: branchId ? { branch_id: branchId } : undefined,
     })
+    return response.data
+  },
+  async getProductStockTransactions(productId: string): Promise<ProductStockTransactionsResponse> {
+    const response = await apiClient.get<ProductStockTransactionsResponse>(
+      `/inventory/products/${productId}/transactions`,
+    )
     return response.data
   },
 }

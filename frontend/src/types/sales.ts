@@ -108,6 +108,8 @@ export interface SalesProduct {
   id: string
   product_name: string
   sku: string | null
+  barcode: string | null
+  manufacturer_qr: string | null
   unit_id: string
   unit_name: string
   unit_symbol: string

@@ -2,13 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { Check, LoaderCircle, Pencil, Plus, Power, Save, Search, X } from 'lucide-react'
 import { brandsApi, type BusinessBrand } from '../api/brands'
-import { superAdminApi, type ManagedBusiness } from '../api/superAdmin'
 import './BrandManagement.css'
 
 interface BrandManagementProps {
   bengali: boolean
   canManage: boolean
-  canSelectBusiness: boolean
   businessId: string | null
 }
 
@@ -23,52 +21,19 @@ function getErrorMessage(error: unknown): string {
 export default function BrandManagement({
   bengali,
   canManage,
-  canSelectBusiness,
   businessId,
 }: BrandManagementProps) {
-  const [businesses, setBusinesses] = useState<ManagedBusiness[]>([])
-  const [selectedBusinessId, setSelectedBusinessId] = useState(businessId ?? '')
+  const [selectedBusinessId] = useState(businessId ?? '')
   const [brands, setBrands] = useState<BusinessBrand[]>([])
   const [brandName, setBrandName] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
   const [searchText, setSearchText] = useState('')
-  const [businessesLoading, setBusinessesLoading] = useState(canSelectBusiness)
   const [brandsLoading, setBrandsLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [busyBrandId, setBusyBrandId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    if (!canSelectBusiness) return
-
-    let current = true
-    void superAdminApi.getBusinesses()
-      .then((response) => {
-        if (!current) return
-        const activeBusinesses = response.businesses.filter(
-          (business) => business.status === 'active',
-        )
-        setBusinesses(activeBusinesses)
-        if (activeBusinesses.length === 0) setBrandsLoading(false)
-        setSelectedBusinessId((selected) => (
-          activeBusinesses.some((business) => business.id === selected)
-            ? selected
-            : activeBusinesses[0]?.id ?? ''
-        ))
-      })
-      .catch((requestError: unknown) => {
-        if (current) setError(getErrorMessage(requestError))
-      })
-      .finally(() => {
-        if (current) setBusinessesLoading(false)
-      })
-
-    return () => {
-      current = false
-    }
-  }, [canSelectBusiness])
 
   useEffect(() => {
     if (!selectedBusinessId) return
@@ -170,10 +135,6 @@ export default function BrandManagement({
   const filteredBrands = brands.filter((brand) => (
     brand.brand_name.toLocaleLowerCase().includes(normalizedSearch)
   ))
-  const selectedBusinessName = businesses.find(
-    (business) => business.id === selectedBusinessId,
-  )?.business_name
-
   return (
     <section className="brand-management-page">
       <header className="brand-management-heading">
@@ -205,34 +166,6 @@ export default function BrandManagement({
 
       {error && <div className="brand-management-alert error" role="alert">{error}</div>}
       {notice && <div className="brand-management-alert success" role="status">{notice}</div>}
-
-      {canSelectBusiness ? (
-        <section className="brand-management-card brand-business-picker">
-          <label>
-            <span>{bengali ? 'ব্যবসা নির্বাচন করুন' : 'Select business'}</span>
-            <select
-              value={selectedBusinessId}
-              onChange={(event) => {
-                setSelectedBusinessId(event.target.value)
-                setBrands([])
-                setBrandsLoading(true)
-                setError('')
-              }}
-              disabled={businessesLoading || businesses.length === 0}
-            >
-              {businesses.map((business) => (
-                <option key={business.id} value={business.id}>{business.business_name}</option>
-              ))}
-            </select>
-          </label>
-        </section>
-      ) : (
-        selectedBusinessName && (
-          <div className="brand-business-context">
-            <strong>{selectedBusinessName}</strong>
-          </div>
-        )
-      )}
 
       {canManage && selectedBusinessId && (
         <form className="brand-management-create" onSubmit={(event) => void addBrand(event)}>
@@ -287,7 +220,7 @@ export default function BrandManagement({
             </button>
           )}
         </div>
-        {businessesLoading || brandsLoading ? (
+        {brandsLoading ? (
           <div className="brand-management-empty">
             {bengali ? 'লোড হচ্ছে…' : 'Loading brands…'}
           </div>

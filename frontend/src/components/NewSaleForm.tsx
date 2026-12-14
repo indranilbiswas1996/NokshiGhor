@@ -1,6 +1,6 @@
 
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, Plus, QrCode, Trash2, X } from 'lucide-react'
 import { salesApi } from '../api/sales'
 import type {
   SalesProduct,
@@ -53,6 +53,10 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [nextId, setNextId] = useState(2)
+  const [scanInput, setScanInput] = useState('')
+  const [scanError, setScanError] = useState('')
+  const [productQrScannerOpen, setProductQrScannerOpen] = useState(false)
+  const productQrVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
     let ignore = false
@@ -187,6 +191,136 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       unit_price: product?.selling_price ?? 0,
     })
   }
+
+  const applyScannedProductCode = useCallback((scannedValue: string): boolean => {
+    const trimmedCode = scannedValue.trim()
+    const normalizedCode = trimmedCode.toLocaleLowerCase()
+    const product = products.find((item) => (
+      item.sku?.trim().toLocaleLowerCase() === normalizedCode
+      || item.barcode?.trim().toLocaleLowerCase() === normalizedCode
+      || item.manufacturer_qr?.trim() === trimmedCode
+    ))
+
+    if (!product) {
+      setScanError('No product matches this SKU, barcode, or manufacturer QR.')
+      return false
+    }
+
+    const existingLine = lines.find((line) => line.product_id === product.id)
+    if (existingLine) {
+      setLines((current) => current.map((line) => (
+        line.id === existingLine.id
+          ? { ...line, quantity: String((Number(line.quantity) || 0) + 1) }
+          : line
+      )))
+    } else {
+      const emptyLine = lines.find((line) => !line.product_id)
+      if (emptyLine) {
+        setLines((current) => current.map((line) => (
+          line.id === emptyLine.id
+            ? {
+              ...line,
+              product_id: product.id,
+              unit_price: product.selling_price,
+            }
+            : line
+        )))
+      } else {
+        setLines((current) => [
+          ...current,
+          {
+            id: nextId,
+            product_id: product.id,
+            quantity: '1',
+            unit_price: product.selling_price,
+            discount_amount: '0',
+          },
+        ])
+        setNextId((current) => current + 1)
+      }
+    }
+
+    setScanError('')
+    return true
+  }, [lines, nextId, products])
+
+  useEffect(() => {
+    if (!productQrScannerOpen) return
+
+    let cancelled = false
+    let animationFrameId: number | null = null
+    let stream: MediaStream | null = null
+
+    const stopStream = () => {
+      stream?.getTracks().forEach((track) => track.stop())
+      if (productQrVideoRef.current) productQrVideoRef.current.srcObject = null
+    }
+
+    const startScanner = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        })
+        if (cancelled) {
+          stopStream()
+          return
+        }
+
+        const video = productQrVideoRef.current
+        if (!video) throw new Error('QR scanner camera view is unavailable.')
+        video.srcObject = stream
+        await video.play()
+
+        const canvas = document.createElement('canvas')
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        if (!context) throw new Error('QR scanner image processing is unavailable.')
+        const { default: decodeQr } = await import('jsqr')
+
+        const scanFrame = () => {
+          if (cancelled) return
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+            const scale = Math.min(1, 800 / video.videoWidth)
+            canvas.width = Math.round(video.videoWidth * scale)
+            canvas.height = Math.round(video.videoHeight * scale)
+            context.drawImage(video, 0, 0, canvas.width, canvas.height)
+            const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+            const result = decodeQr(
+              imageData.data,
+              imageData.width,
+              imageData.height,
+              { inversionAttempts: 'attemptBoth' },
+            )
+            if (result?.data.trim()) {
+              setScanInput(result.data)
+              applyScannedProductCode(result.data)
+              setProductQrScannerOpen(false)
+              return
+            }
+          }
+          animationFrameId = window.requestAnimationFrame(scanFrame)
+        }
+
+        scanFrame()
+      } catch (caught) {
+        if (!cancelled) {
+          setScanError(
+            caught instanceof Error
+              ? caught.message
+              : 'Unable to start the QR scanner. Check camera access and try again.',
+          )
+          setProductQrScannerOpen(false)
+        }
+      }
+    }
+
+    void startScanner()
+    return () => {
+      cancelled = true
+      if (animationFrameId !== null) window.cancelAnimationFrame(animationFrameId)
+      stopStream()
+    }
+  }, [applyScannedProductCode, productQrScannerOpen])
 
   const handleSubmit = async (mode: 'draft' | 'checkout') => {
     setError('')
@@ -375,6 +509,56 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
           <button type="button" className="outline-button" onClick={addLine}>
             <Plus size={16} /> Add Item
           </button>
+        </div>
+
+        <div className="sale-product-qr-scan">
+          <label htmlFor="sale-product-qr">Scan product QR or barcode</label>
+          <div className="sale-product-qr-controls">
+            <input
+              id="sale-product-qr"
+              value={scanInput}
+              onChange={(event) => {
+                setScanInput(event.target.value)
+                setScanError('')
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                if (applyScannedProductCode(scanInput)) setScanInput('')
+              }}
+              placeholder="Scan the system SKU or manufacturer QR"
+            />
+            <button
+              type="button"
+              className="outline-button"
+              onClick={() => {
+                setScanError('')
+                if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+                  setScanError('Camera scanning requires HTTPS. Use a connected QR scanner instead.')
+                  return
+                }
+                setProductQrScannerOpen((open) => !open)
+              }}
+              aria-pressed={productQrScannerOpen}
+            >
+              {productQrScannerOpen ? <X size={16} /> : <QrCode size={16} />}
+              {productQrScannerOpen ? 'Stop scan' : 'Scan with camera'}
+            </button>
+          </div>
+          <small>Scanning either the system QR or manufacturer QR adds the product to this sale.</small>
+          {scanError && <p className="sale-form-error" role="alert">{scanError}</p>}
+          {productQrScannerOpen && (
+            <div className="sale-product-qr-camera">
+              <video
+                ref={productQrVideoRef}
+                autoPlay
+                playsInline
+                muted
+                aria-label="Product QR scanner camera"
+              />
+              <span>Point the camera at the product QR code.</span>
+            </div>
+          )}
         </div>
 
         {lines.map((line) => {

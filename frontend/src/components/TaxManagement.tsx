@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
-import { taxApi, type TaxType, type TaxComponent, type TaxProfile } from '../api/tax'
+import { taxApi, type TaxType, type TaxComponent, type TaxProfile, type TaxMappingPreview } from '../api/tax'
 import './TaxManagement.css'
 
 interface Props {
@@ -23,7 +23,7 @@ export default function TaxManagement({ bengali, businessId, canManage }: Props)
   const [mappingHistory, setMappingHistory] = useState<unknown[]>([])
   const [assignmentHistory, setAssignmentHistory] = useState<unknown[]>([])
   const [salesReport, setSalesReport] = useState<Record<string, unknown> | null>(null)
-  const [mappingPreview, setMappingPreview] = useState<Record<string, unknown> | null>(null)
+  const [mappingPreview, setMappingPreview] = useState<TaxMappingPreview | null>(null)
   const [mappingProductId, setMappingProductId] = useState('')
   const [mappingHsn, setMappingHsn] = useState('')
   const [mappingCategoryId, setMappingCategoryId] = useState('')
@@ -164,7 +164,7 @@ export default function TaxManagement({ bengali, businessId, canManage }: Props)
       hsn_sac_code: mappingHsn || undefined,
       category_id: mappingCategoryId || undefined,
     })
-    setMappingPreview(response.data as Record<string, unknown>)
+    setMappingPreview(response.data)
   }
 
   return (

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { ImagePlus, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
+import { Check, Eye, ImagePlus, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
+import { inventoryApi, type ProductStockTransaction } from '../api/inventory'
 import { productsApi, type BusinessProduct, type ProductImage, type ProductPayload, type ProductUnitOption } from '../api/products'
+import { categoriesApi, type ProductCategory } from '../api/categories'
 import { readProductImage } from '../utils/productImage'
 import './ProductsManagement.css'
 
@@ -15,13 +17,15 @@ interface ProductsManagementProps {
 interface ProductFormState {
   product_name: string
   product_type: 'goods' | 'service'
-  business_line: 'electrical' | 'interior' | 'both'
   sku: string
   barcode: string
+  manufacturer_qr: string
   brand: string
   model: string
   description: string
   hsn_sac_code: string
+  catalog_category_id: string
+  catalog_subcategory_id: string
   purchase_price: string
   selling_price: string
   tax_rate: string
@@ -30,16 +34,32 @@ interface ProductFormState {
   unit_id: string
 }
 
+interface StockAverageBranch {
+  branchId: string
+  branchName: string
+  quantity: number
+  estimatedValue: number
+}
+
+interface StockAverageCalculation {
+  branches: StockAverageBranch[]
+  totalQuantity: number
+  totalEstimatedValue: number
+  averageUnitPrice: number
+}
+
 const emptyForm: ProductFormState = {
   product_name: '',
   product_type: 'goods',
-  business_line: 'both',
   sku: '',
   barcode: '',
+  manufacturer_qr: '',
   brand: '',
   model: '',
   description: '',
   hsn_sac_code: '',
+  catalog_category_id: '',
+  catalog_subcategory_id: '',
   purchase_price: '0',
   selling_price: '0',
   tax_rate: '0',
@@ -60,13 +80,15 @@ function toForm(product: BusinessProduct): ProductFormState {
   return {
     product_name: product.product_name,
     product_type: product.product_type,
-    business_line: product.business_line,
     sku: product.sku,
     barcode: product.barcode ?? '',
+    manufacturer_qr: product.manufacturer_qr ?? '',
     brand: product.brand ?? '',
     model: product.model ?? '',
     description: product.description ?? '',
     hsn_sac_code: product.hsn_sac_code ?? '',
+    catalog_category_id: product.catalog_category_id ?? '',
+    catalog_subcategory_id: product.catalog_subcategory_id ?? '',
     purchase_price: String(product.purchase_price),
     selling_price: String(product.selling_price),
     tax_rate: String(product.tax_rate),
@@ -82,10 +104,13 @@ function toPayload(form: ProductFormState): ProductPayload {
     product_name: form.product_name.trim(),
     sku: form.sku.trim(),
     barcode: form.barcode.trim() || null,
+    manufacturer_qr: form.manufacturer_qr.trim() || null,
     brand: form.brand.trim() || null,
     model: form.model.trim() || null,
     description: form.description.trim() || null,
     hsn_sac_code: form.hsn_sac_code.trim() || null,
+    catalog_category_id: form.catalog_category_id || null,
+    catalog_subcategory_id: form.catalog_subcategory_id || null,
     purchase_price: Number(form.purchase_price),
     selling_price: Number(form.selling_price),
     tax_rate: Number(form.tax_rate),
@@ -101,7 +126,23 @@ export default function ProductsManagement({
 }: ProductsManagementProps) {
   const selectedBusinessId = businessId ?? ''
   const [products, setProducts] = useState<BusinessProduct[]>([])
+  const [stockAverageData, setStockAverageData] = useState<{
+    businessId: string
+    refreshKey: number
+    calculations: Map<string, StockAverageCalculation>
+  }>({ businessId: '', refreshKey: -1, calculations: new Map() })
+  const [stockCalculationProductId, setStockCalculationProductId] = useState<string | null>(null)
+  const [stockTransactions, setStockTransactions] = useState<{
+    productId: string
+    businessId: string
+    refreshKey: number
+    status: 'loading' | 'loaded' | 'error'
+    items: ProductStockTransaction[]
+    error: string
+  } | null>(null)
+  const stockTransactionRequestId = useRef(0)
   const [units, setUnits] = useState<ProductUnitOption[]>([])
+  const [categories, setCategories] = useState<ProductCategory[]>([])
   const [selectedProduct, setSelectedProduct] = useState<BusinessProduct | null>(null)
   const [productImages, setProductImages] = useState<ProductImage[]>([])
   const [completedImageRequestKey, setCompletedImageRequestKey] = useState('')
@@ -110,15 +151,195 @@ export default function ProductsManagement({
   const [imageUploading, setImageUploading] = useState(false)
   const [busyImageId, setBusyImageId] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const productQrImageInputRef = useRef<HTMLInputElement>(null)
+  const productQrVideoRef = useRef<HTMLVideoElement>(null)
+  const [productQrScannerOpen, setProductQrScannerOpen] = useState(false)
+  const [productQrError, setProductQrError] = useState('')
   const [form, setForm] = useState<ProductFormState>(emptyForm)
   const [editingProductId, setEditingProductId] = useState<string | null>(null)
+  const [productFormOpen, setProductFormOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
+  const [categoryFilterId, setCategoryFilterId] = useState('')
+  const [subcategoryFilterId, setSubcategoryFilterId] = useState('')
   const [completedRequestKey, setCompletedRequestKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [busyProductId, setBusyProductId] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const applyScannedQrValue = useCallback((scannedValue: string) => {
+    const qrValue = scannedValue.trim()
+    if (!qrValue) {
+      setProductQrError(bengali ? 'QR কোডে কোনো তথ্য পাওয়া যায়নি।' : 'The QR code does not contain any data.')
+      setProductQrScannerOpen(false)
+      return
+    }
+    if (qrValue.length > 2048) {
+      setProductQrError(bengali
+        ? 'QR কোডের তথ্য সর্বোচ্চ ২০৪৮ অক্ষরের হতে পারে।'
+        : 'QR content cannot be longer than 2048 characters.')
+      setProductQrScannerOpen(false)
+      return
+    }
+    const normalizedQrValue = qrValue.toLocaleLowerCase()
+    const existingProduct = products.find((product) => (
+      product.id !== editingProductId
+      && (
+        product.barcode?.trim().toLocaleLowerCase() === normalizedQrValue
+        || product.manufacturer_qr?.trim() === qrValue
+        || product.sku.trim().toLocaleLowerCase() === normalizedQrValue
+      )
+    ))
+    if (existingProduct) {
+      setProductQrError(bengali
+        ? `এই QR কোডটি ইতিমধ্যে ${existingProduct.product_name} পণ্যে ব্যবহৃত হয়েছে।`
+        : `This QR code is already assigned to ${existingProduct.product_name}.`)
+      setProductQrScannerOpen(false)
+      return
+    }
+    setForm((current) => ({ ...current, manufacturer_qr: qrValue }))
+    setProductQrError('')
+    setProductQrScannerOpen(false)
+  }, [bengali, editingProductId, products])
+
+  const scanProductQrImage = useCallback(async (file: File) => {
+    const imageUrl = URL.createObjectURL(file)
+    try {
+      const image = new Image()
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve()
+        image.onerror = () => reject(new Error('The selected image could not be opened.'))
+        image.src = imageUrl
+      })
+
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      if (!context) throw new Error('QR scanner image processing is unavailable.')
+      context.drawImage(image, 0, 0)
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+      const { default: decodeQr } = await import('jsqr')
+      const scannedValue = decodeQr(
+        imageData.data,
+        imageData.width,
+        imageData.height,
+        { inversionAttempts: 'attemptBoth' },
+      )?.data
+      if (!scannedValue?.trim()) {
+        throw new Error(bengali
+          ? 'ছবিতে কোনো QR কোড পাওয়া যায়নি।'
+          : 'No QR code was found in the selected image.')
+      }
+      applyScannedQrValue(scannedValue)
+    } catch (caught) {
+      setProductQrError(
+        caught instanceof Error
+          ? caught.message
+          : (bengali ? 'QR কোড পড়া যায়নি।' : 'Unable to read the QR code.'),
+      )
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+    }
+  }, [applyScannedQrValue, bengali])
+
+  useEffect(() => {
+    if (!productQrScannerOpen) return
+
+    let cancelled = false
+    let animationFrameId: number | null = null
+    let stream: MediaStream | null = null
+
+    const stopStream = () => {
+      stream?.getTracks().forEach((track) => track.stop())
+      if (productQrVideoRef.current) productQrVideoRef.current.srcObject = null
+    }
+
+    const startScanner = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error(bengali
+            ? 'ক্যামেরা পাওয়া যাচ্ছে না। QR ছবিটি আপলোড করুন।'
+            : 'Camera access is unavailable. Upload a QR image instead.')
+        }
+
+        const { default: decodeQr } = await import('jsqr')
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: 'environment' } },
+        })
+        if (cancelled) {
+          stopStream()
+          return
+        }
+
+        const video = productQrVideoRef.current
+        if (!video) throw new Error('QR scanner camera view is unavailable.')
+        video.srcObject = stream
+        await video.play()
+
+        const canvas = document.createElement('canvas')
+        const context = canvas.getContext('2d', { willReadFrequently: true })
+        if (!context) throw new Error('QR scanner image processing is unavailable.')
+        let lastScanAt = 0
+        const scanFrame = () => {
+          if (cancelled) return
+          const now = performance.now()
+          if (
+            video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+            && now - lastScanAt >= 120
+          ) {
+            lastScanAt = now
+            try {
+              canvas.width = video.videoWidth
+              canvas.height = video.videoHeight
+              context.drawImage(video, 0, 0, canvas.width, canvas.height)
+              const imageData = context.getImageData(0, 0, canvas.width, canvas.height)
+              const scannedValue = decodeQr(
+                imageData.data,
+                imageData.width,
+                imageData.height,
+                { inversionAttempts: 'attemptBoth' },
+              )?.data.trim()
+              if (scannedValue) {
+                applyScannedQrValue(scannedValue)
+                return
+              }
+            } catch (caught) {
+              if (!cancelled) {
+                setProductQrError(
+                  caught instanceof Error
+                    ? caught.message
+                    : (bengali ? 'QR কোড পড়া যায়নি।' : 'Unable to read the QR code.'),
+                )
+                setProductQrScannerOpen(false)
+              }
+              return
+            }
+          }
+          animationFrameId = window.requestAnimationFrame(scanFrame)
+        }
+        scanFrame()
+      } catch (caught) {
+        if (!cancelled) {
+          setProductQrError(
+            caught instanceof Error
+              ? caught.message
+              : (bengali ? 'স্ক্যানার চালু করা যায়নি।' : 'Unable to start the QR scanner.'),
+          )
+          setProductQrScannerOpen(false)
+        }
+      }
+    }
+
+    void startScanner()
+    return () => {
+      cancelled = true
+      if (animationFrameId !== null) window.cancelAnimationFrame(animationFrameId)
+      stopStream()
+    }
+  }, [applyScannedQrValue, bengali, productQrScannerOpen])
 
   useEffect(() => {
     if (!selectedBusinessId) return
@@ -128,11 +349,13 @@ export default function ProductsManagement({
     void Promise.all([
       productsApi.getProducts(selectedBusinessId),
       productsApi.getUnits(selectedBusinessId),
+      categoriesApi.getActiveCategories(),
     ])
-      .then(([productResponse, unitResponse]) => {
+      .then(([productResponse, unitResponse, categoryResponse]) => {
         if (!current) return
         setProducts(productResponse.products)
         setUnits(unitResponse.units)
+        setCategories(categoryResponse.categories)
         setForm((value) => ({
           ...value,
           unit_id: value.unit_id || unitResponse.units[0]?.id || '',
@@ -149,6 +372,62 @@ export default function ProductsManagement({
       current = false
     }
   }, [refreshKey, selectedBusinessId])
+
+  useEffect(() => {
+    if (!selectedBusinessId) return
+
+    let current = true
+    void inventoryApi.getInventory()
+      .then(({ items }) => {
+        if (!current) return
+
+        const branchesByProduct = new Map<string, Map<string, StockAverageBranch>>()
+        for (const item of items) {
+          if (item.available_quantity <= 0) continue
+
+          const branches = branchesByProduct.get(item.product_id) ?? new Map<string, StockAverageBranch>()
+          const branch = branches.get(item.branch_id) ?? {
+            branchId: item.branch_id,
+            branchName: item.branch_name,
+            quantity: 0,
+            estimatedValue: 0,
+          }
+          branch.quantity += item.available_quantity
+          branch.estimatedValue += item.estimated_purchase_value
+          branches.set(item.branch_id, branch)
+          branchesByProduct.set(item.product_id, branches)
+        }
+
+        const calculations = new Map<string, StockAverageCalculation>()
+        for (const [productId, branchesById] of branchesByProduct) {
+          const branches = Array.from(branchesById.values())
+            .sort((left, right) => left.branchName.localeCompare(right.branchName))
+          const totalQuantity = branches.reduce((total, branch) => total + branch.quantity, 0)
+          const totalEstimatedValue = branches.reduce((total, branch) => total + branch.estimatedValue, 0)
+          if (totalQuantity > 0) {
+            calculations.set(productId, {
+              branches,
+              totalQuantity,
+              totalEstimatedValue,
+              averageUnitPrice: totalEstimatedValue / totalQuantity,
+            })
+          }
+        }
+        setStockAverageData({ businessId: selectedBusinessId, refreshKey, calculations })
+      })
+      .catch((requestError: unknown) => {
+        if (current) setError(getErrorMessage(requestError))
+      })
+
+    return () => {
+      current = false
+    }
+  }, [refreshKey, selectedBusinessId])
+
+  const stockCalculationsByProduct = stockAverageData.businessId === selectedBusinessId
+    && stockAverageData.refreshKey === refreshKey
+    ? stockAverageData.calculations
+    : null
 
   useEffect(() => {
     if (!selectedBusinessId || !selectedProduct) return
@@ -178,18 +457,71 @@ export default function ProductsManagement({
     : ''
   const loadingImages = Boolean(selectedProduct)
     && completedImageRequestKey !== imageRequestKey
+  const selectedCategory = categories.find((category) => category.id === form.catalog_category_id)
+  const availableSubcategories = selectedCategory?.subcategories ?? []
+  const selectedFilterCategory = categories.find((category) => category.id === categoryFilterId)
+  const filterSubcategories = selectedFilterCategory?.subcategories ?? []
+  const categoryNames = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.category_name])),
+    [categories],
+  )
+  const subcategoryNames = useMemo(
+    () => new Map(categories.flatMap((category) => (
+      category.subcategories.map((subcategory) => [subcategory.id, subcategory.subcategory_name] as const)
+    ))),
+    [categories],
+  )
   const visibleProducts = useMemo(() => {
     const query = searchText.trim().toLowerCase()
-    if (!query) return products
-    return products.filter((product) => (
-      [product.product_name, product.sku, product.barcode, product.brand, product.model]
-        .some((value) => value?.toLowerCase().includes(query))
-    ))
-  }, [products, searchText])
+    return products.filter((product) => {
+      if (categoryFilterId && product.catalog_category_id !== categoryFilterId) return false
+      if (subcategoryFilterId && product.catalog_subcategory_id !== subcategoryFilterId) return false
+      if (!query) return true
+      return [
+        product.product_name,
+        product.sku,
+        product.barcode,
+        product.manufacturer_qr,
+        product.brand,
+        product.model,
+        categoryNames.get(product.catalog_category_id ?? ''),
+        subcategoryNames.get(product.catalog_subcategory_id ?? ''),
+      ].some((value) => value?.toLowerCase().includes(query))
+    })
+  }, [
+    categoryFilterId,
+    categoryNames,
+    products,
+    searchText,
+    subcategoryFilterId,
+    subcategoryNames,
+  ])
+  const hasCatalogFilters = Boolean(
+    searchText.trim() || categoryFilterId || subcategoryFilterId,
+  )
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setEditingProductId(null)
+    setProductFormOpen(false)
+    setProductQrScannerOpen(false)
+    setProductQrError('')
     setForm({ ...emptyForm, unit_id: units[0]?.id ?? '' })
+  }, [units])
+
+  useEffect(() => {
+    if (!productFormOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) resetForm()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [productFormOpen, resetForm, saving])
+
+  const openNewProductForm = () => {
+    resetForm()
+    setError('')
+    setNotice('')
+    setProductFormOpen(true)
   }
 
   const submitProduct = async (event: FormEvent<HTMLFormElement>) => {
@@ -268,6 +600,13 @@ export default function ProductsManagement({
           selectedProduct.product_name,
         )
         setProductImages((current) => [...current, created])
+        if (created.is_primary) {
+          setProducts((current) => current.map((product) => (
+            product.id === selectedProduct.id
+              ? { ...product, primary_image_url: created.image_url }
+              : product
+          )))
+        }
       }
     } catch (requestError) {
       setImageError(getErrorMessage(requestError))
@@ -290,6 +629,34 @@ export default function ProductsManagement({
       )
       setProductImages((current) => current.filter((item) => item.id !== image.id))
       setImageRefreshKey((key) => key + 1)
+      setRefreshKey((key) => key + 1)
+    } catch (requestError) {
+      setImageError(getErrorMessage(requestError))
+    } finally {
+      setBusyImageId(null)
+    }
+  }
+
+  const setPrimaryImage = async (image: ProductImage) => {
+    if (!selectedProduct || !selectedBusinessId || image.is_primary) return
+
+    setBusyImageId(image.id)
+    setImageError('')
+    try {
+      const updatedImage = await productsApi.setProductImagePrimary(
+        selectedBusinessId,
+        selectedProduct.id,
+        image.id,
+      )
+      setProductImages((current) => current.map((item) => ({
+        ...item,
+        is_primary: item.id === updatedImage.id,
+      })))
+      setProducts((current) => current.map((product) => (
+        product.id === selectedProduct.id
+          ? { ...product, primary_image_url: updatedImage.image_url }
+          : product
+      )))
     } catch (requestError) {
       setImageError(getErrorMessage(requestError))
     } finally {
@@ -313,6 +680,117 @@ export default function ProductsManagement({
     maximumFractionDigits: 2,
   })}`
 
+  const formatStockQuantity = (quantity: number, unitSymbol: string, decimalPlaces: number) => (
+    `${Number(quantity).toLocaleString('en-IN', { maximumFractionDigits: decimalPlaces })} ${unitSymbol}`
+  )
+
+  const stockMovementLabel = (movementType: ProductStockTransaction['movement_type']) => {
+    if (movementType === 'purchase_in') return bengali ? 'ক্রয়' : 'Purchase'
+    return bengali ? 'বিক্রয়' : 'Sale'
+  }
+
+  const stockSourceLabel = (movementType: string) => {
+    if (movementType === 'purchase_in') return bengali ? 'ক্রয়' : 'Purchase'
+    if (movementType === 'sales_return_in') return bengali ? 'বিক্রয় ফেরত' : 'Sales return'
+    if (movementType === 'adjustment_in') return bengali ? 'স্টক সমন্বয়' : 'Stock adjustment'
+    if (movementType === 'opening_in') return bengali ? 'প্রারম্ভিক স্টক' : 'Opening stock'
+    if (movementType === 'transfer_in') return bengali ? 'স্টক স্থানান্তর' : 'Stock transfer'
+    return movementType.replace(/_/g, ' ')
+  }
+
+  const stockAvailabilityClass = (availableQuantity: number, totalQuantity: number) => {
+    if (availableQuantity <= 0) return 'products-transaction-available-empty'
+    if (availableQuantity >= totalQuantity) return 'products-transaction-available-full'
+    return 'products-transaction-available-partial'
+  }
+
+  const stockCalculationProduct = stockCalculationProductId
+    ? products.find((product) => product.id === stockCalculationProductId)
+    : null
+  const selectedStockCalculation = stockCalculationProductId
+    ? stockCalculationsByProduct?.get(stockCalculationProductId)
+    : null
+  const selectedStockTransactions = stockTransactions?.productId === stockCalculationProductId
+    && stockTransactions.businessId === selectedBusinessId
+    && stockTransactions.refreshKey === refreshKey
+    ? stockTransactions
+    : null
+  const purchaseTransactions = selectedStockTransactions?.status === 'loaded'
+    ? selectedStockTransactions.items.filter((transaction) => transaction.movement_type === 'purchase_in')
+    : []
+  const saleTransactions = selectedStockTransactions?.status === 'loaded'
+    ? selectedStockTransactions.items.filter((transaction) => transaction.movement_type === 'sale_out')
+    : []
+  const summarizeStockTransactions = (transactions: ProductStockTransaction[]) => {
+    const quantitiesByUnit = new Map<string, {
+      quantity: number
+      decimalPlaces: number
+      unitSymbol: string
+    }>()
+    let cost = 0
+
+    for (const transaction of transactions) {
+      const unitKey = `${transaction.unit_symbol}:${transaction.unit_decimal_places}`
+      const unit = quantitiesByUnit.get(unitKey) ?? {
+        quantity: 0,
+        decimalPlaces: transaction.unit_decimal_places,
+        unitSymbol: transaction.unit_symbol,
+      }
+      unit.quantity += Number(transaction.quantity)
+      cost += Number(transaction.total_cost)
+      quantitiesByUnit.set(unitKey, unit)
+    }
+
+    return {
+      quantity: Array.from(quantitiesByUnit.values())
+        .map((unit) => formatStockQuantity(unit.quantity, unit.unitSymbol, unit.decimalPlaces))
+        .join(', ') || '0',
+      cost,
+    }
+  }
+  const purchaseTotals = summarizeStockTransactions(purchaseTransactions)
+  const saleTotals = summarizeStockTransactions(saleTransactions)
+
+  const openStockCalculation = async (productId: string) => {
+    const requestId = ++stockTransactionRequestId.current
+    setStockCalculationProductId(productId)
+    setStockTransactions({
+      productId,
+      businessId: selectedBusinessId,
+      refreshKey,
+      status: 'loading',
+      items: [],
+      error: '',
+    })
+    try {
+      const { transactions } = await inventoryApi.getProductStockTransactions(productId)
+      if (stockTransactionRequestId.current !== requestId) return
+      setStockTransactions({
+        productId,
+        businessId: selectedBusinessId,
+        refreshKey,
+        status: 'loaded',
+        items: transactions,
+        error: '',
+      })
+    } catch (requestError) {
+      if (stockTransactionRequestId.current !== requestId) return
+      setStockTransactions({
+        productId,
+        businessId: selectedBusinessId,
+        refreshKey,
+        status: 'error',
+        items: [],
+        error: getErrorMessage(requestError),
+      })
+    }
+  }
+
+  const closeStockCalculation = () => {
+    stockTransactionRequestId.current += 1
+    setStockCalculationProductId(null)
+  }
+
   const editingProduct = editingProductId
     ? products.find((product) => product.id === editingProductId)
     : null
@@ -328,6 +806,12 @@ export default function ProductsManagement({
               : 'Manage the business product catalog. Stock is recorded separately by branch.'}
           </p>
         </div>
+        {canManage && selectedBusinessId && (
+          <button type="button" className="primary-button" onClick={openNewProductForm}>
+            <Plus size={15} />
+            {bengali ? 'নতুন পণ্য' : 'Add product'}
+          </button>
+        )}
       </header>
 
       <div className="products-info">
@@ -339,28 +823,119 @@ export default function ProductsManagement({
       {error && <div className="products-alert error" role="alert">{error}</div>}
       {notice && <div className="products-alert success" role="status">{notice}</div>}
 
-      {canManage && selectedBusinessId && (
-        <form className="products-form" onSubmit={submitProduct}>
-          <div className="products-form-heading">
-            <div>
-              <h2>{editingProduct ? (bengali ? 'পণ্য সম্পাদনা' : 'Edit product') : (bengali ? 'নতুন পণ্য' : 'Add product')}</h2>
-              <p>{bengali ? 'SKU সংরক্ষণের সময় স্বয়ংক্রিয়ভাবে তৈরি হবে।' : 'SKU is generated automatically when the product is saved.'}</p>
-            </div>
-            {editingProductId && (
-              <button type="button" className="products-icon-button" onClick={resetForm} aria-label="Cancel editing">
+      {canManage && selectedBusinessId && productFormOpen && (
+        <div
+          className="products-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !saving) resetForm()
+          }}
+        >
+          <section
+            className="products-form-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="products-form-title"
+          >
+            <header className="products-media-heading">
+              <div>
+                <h2 id="products-form-title">
+                  {editingProduct ? (bengali ? 'পণ্য সম্পাদনা' : 'Edit product') : (bengali ? 'নতুন পণ্য' : 'Add product')}
+                </h2>
+                <p>{bengali
+                  ? 'SKU স্বয়ংক্রিয়ভাবে তৈরি হবে। প্রস্তুতকারকের QR আলাদাভাবে সংরক্ষিত হবে।'
+                  : 'SKU is generated automatically. The manufacturer QR is stored separately.'}</p>
+              </div>
+              <button type="button" className="products-icon-button" onClick={resetForm} disabled={saving} aria-label={bengali ? 'বন্ধ করুন' : 'Close'}>
                 <X size={16} />
               </button>
-            )}
-          </div>
-          <div className="products-form-grid">
+            </header>
+            <form className="products-form" onSubmit={submitProduct}>
+              {error && <div className="products-alert error" role="alert">{error}</div>}
+              <div className="products-form-grid">
             <label>
               {bengali ? 'পণ্যের নাম *' : 'Product name *'}
-              <input required maxLength={200} value={form.product_name} onChange={(event) => setForm({ ...form, product_name: event.target.value })} />
+              <input autoFocus required maxLength={200} value={form.product_name} onChange={(event) => setForm({ ...form, product_name: event.target.value })} />
             </label>
-            <label>
-              SKU {editingProduct ? '' : (bengali ? '(স্বয়ংক্রিয়)' : '(auto-generated)')}
-              <input disabled value={form.sku} placeholder={bengali ? 'সংরক্ষণের পর তৈরি হবে' : 'Generated on save'} />
-            </label>
+            <div className="products-sku-field">
+              <label htmlFor="product-sku">
+                {bengali ? 'SKU (স্বয়ংক্রিয়)' : 'SKU (auto-generated)'}
+              </label>
+              <div className="products-code-entry">
+                <input
+                  id="product-sku"
+                  disabled
+                  value={form.sku}
+                  placeholder={bengali ? 'সংরক্ষণের পর তৈরি হবে' : 'Generated on save'}
+                />
+                <input
+                  ref={productQrImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0]
+                    event.currentTarget.value = ''
+                    if (file) void scanProductQrImage(file)
+                  }}
+                />
+                {form.manufacturer_qr ? (
+                  <div className="products-qr-scanned" role="status">
+                    <span><Check size={14} /> {bengali ? 'QR কোড স্ক্যান হয়েছে' : 'QR code scanned'}</span>
+                    <code>{form.manufacturer_qr}</code>
+                    <button
+                      type="button"
+                      className="products-qr-remove"
+                      onClick={() => {
+                        setForm((current) => ({ ...current, manufacturer_qr: '' }))
+                        setProductQrError('')
+                      }}
+                      aria-label={bengali ? 'স্ক্যান করা QR সরান' : 'Remove scanned QR'}
+                    >
+                      <X size={14} /> {bengali ? 'সরান' : 'Remove'}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="products-code-scan-button"
+                      onClick={() => {
+                        setProductQrError('')
+                        if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+                          setProductQrError(bengali
+                            ? 'ক্যামেরা স্ক্যানের জন্য HTTPS প্রয়োজন। QR ছবিটি আপলোড করুন।'
+                            : 'Camera scanning requires HTTPS. Upload the QR image instead.')
+                          return
+                        }
+                        setProductQrScannerOpen((open) => !open)
+                      }}
+                      aria-pressed={productQrScannerOpen}
+                    >
+                      <QrCode size={14} />
+                      {productQrScannerOpen
+                        ? (bengali ? 'স্ক্যান বন্ধ করুন' : 'Stop scan')
+                        : (bengali ? 'QR স্ক্যান' : 'Scan QR')}
+                    </button>
+                    <button
+                      type="button"
+                      className="products-code-scan-button"
+                      onClick={() => {
+                        setProductQrError('')
+                        setProductQrScannerOpen(false)
+                        productQrImageInputRef.current?.click()
+                      }}
+                    >
+                      {bengali ? 'QR ছবি' : 'Upload QR'}
+                    </button>
+                  </>
+                )}
+              </div>
+              <small>
+                {bengali
+                  ? 'SKU স্বয়ংক্রিয়ভাবে তৈরি হয়। প্রস্তুতকারকের QR আলাদাভাবে সংরক্ষণ করে বিক্রির সময় স্ক্যান করা যাবে।'
+                  : 'SKU is generated by the system. The manufacturer QR is stored separately and can be scanned during sales.'}
+              </small>
+            </div>
             <label>
               {bengali ? 'একক *' : 'Unit *'}
               <select required value={form.unit_id} onChange={(event) => setForm({ ...form, unit_id: event.target.value })}>
@@ -385,14 +960,6 @@ export default function ProductsManagement({
               </select>
             </label>
             <label>
-              {bengali ? 'ব্যবসার বিভাগ' : 'Business line'}
-              <select value={form.business_line} onChange={(event) => setForm({ ...form, business_line: event.target.value as ProductFormState['business_line'] })}>
-                <option value="both">{bengali ? 'উভয়' : 'Both'}</option>
-                <option value="electrical">{bengali ? 'ইলেকট্রিক্যাল' : 'Electrical'}</option>
-                <option value="interior">{bengali ? 'ইন্টেরিয়র' : 'Interior'}</option>
-              </select>
-            </label>
-            <label>
               {bengali ? 'ব্র্যান্ড' : 'Brand'}
               <input maxLength={100} value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
             </label>
@@ -400,12 +967,19 @@ export default function ProductsManagement({
               {bengali ? 'মডেল' : 'Model'}
               <input maxLength={100} value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} />
             </label>
+            <div className="products-sku-field">
+              <label htmlFor="product-barcode">{bengali ? 'বারকোড' : 'Barcode'}</label>
+              <input
+                id="product-barcode"
+                maxLength={100}
+                value={form.barcode}
+                onChange={(event) => {
+                  setForm({ ...form, barcode: event.target.value })
+                }}
+              />
+            </div>
             <label>
-              {bengali ? 'বারকোড' : 'Barcode'}
-              <input maxLength={100} value={form.barcode} onChange={(event) => setForm({ ...form, barcode: event.target.value })} />
-            </label>
-            <label>
-              {bengali ? 'ক্রয় মূল্য' : 'Purchase price'}
+              {bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'Expected purchase price'}
               <input type="number" min="0" step="0.01" value={form.purchase_price} onChange={(event) => setForm({ ...form, purchase_price: event.target.value })} />
             </label>
             <label>
@@ -419,6 +993,39 @@ export default function ProductsManagement({
             <label>
               HSN / SAC
               <input maxLength={20} value={form.hsn_sac_code} onChange={(event) => setForm({ ...form, hsn_sac_code: event.target.value })} />
+            </label>
+            <label>
+              {bengali ? 'ক্যাটাগরি' : 'Category'}
+              <select
+                value={form.catalog_category_id}
+                onChange={(event) => setForm({
+                  ...form,
+                  catalog_category_id: event.target.value,
+                  catalog_subcategory_id: '',
+                })}
+              >
+                <option value="">{bengali ? 'ক্যাটাগরি নির্বাচন করুন' : 'Select a category'}</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>{category.category_name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {bengali ? 'সাব-ক্যাটাগরি' : 'Sub-category'}
+              <select
+                value={form.catalog_subcategory_id}
+                onChange={(event) => setForm({ ...form, catalog_subcategory_id: event.target.value })}
+                disabled={!form.catalog_category_id || availableSubcategories.length === 0}
+              >
+                <option value="">
+                  {!form.catalog_category_id
+                    ? (bengali ? 'আগে ক্যাটাগরি নির্বাচন করুন' : 'Select a category first')
+                    : (bengali ? 'সাব-ক্যাটাগরি নির্বাচন করুন' : 'Select a sub-category')}
+                </option>
+                {availableSubcategories.map((subcategory) => (
+                  <option key={subcategory.id} value={subcategory.id}>{subcategory.subcategory_name}</option>
+                ))}
+              </select>
             </label>
             <label>
               {bengali ? 'ন্যূনতম স্টক' : 'Minimum stock'}
@@ -438,7 +1045,22 @@ export default function ProductsManagement({
               <textarea rows={2} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </label>
           </div>
-          <div className="products-form-actions">
+          {productQrError && (
+            <div className="products-alert error" role="status">{productQrError}</div>
+          )}
+          {productQrScannerOpen && (
+            <div className="products-code-scanner">
+              <video
+                ref={productQrVideoRef}
+                autoPlay
+                muted
+                playsInline
+                aria-label={bengali ? 'পণ্যের QR স্ক্যানার ক্যামেরা' : 'Product QR scanner camera'}
+              />
+              <p>{bengali ? 'পণ্যের QR কোডটি ক্যামেরার সামনে ধরুন।' : 'Point the camera at the company-provided product QR.'}</p>
+            </div>
+          )}
+              <div className="products-form-actions">
             <button type="submit" className="primary-button" disabled={saving || !units.length}>
               {editingProductId ? <Save size={15} /> : <Plus size={15} />}
               {saving
@@ -447,20 +1069,24 @@ export default function ProductsManagement({
                   ? (bengali ? 'পরিবর্তন সংরক্ষণ' : 'Save changes')
                   : (bengali ? 'পণ্য যোগ করুন' : 'Add product')}
             </button>
-            {editingProductId && (
-              <button type="button" className="products-secondary-button" onClick={resetForm}>
-                {bengali ? 'বাতিল' : 'Cancel'}
-              </button>
-            )}
-          </div>
-        </form>
+            <button type="button" className="products-secondary-button" onClick={resetForm} disabled={saving}>
+              {bengali ? 'বাতিল' : 'Cancel'}
+            </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       <section className="products-card">
         <div className="products-card-heading">
           <div>
             <h2>{bengali ? 'পণ্য ক্যাটালগ' : 'Product catalog'}</h2>
-            <p>{bengali ? 'নাম, SKU, ব্র্যান্ড বা বারকোড দিয়ে খুঁজুন।' : 'Search by name, SKU, brand, or barcode.'}</p>
+            <p>
+              {bengali
+                ? 'নাম, SKU, ব্র্যান্ড, বারকোড, ক্যাটাগরি বা সাব-ক্যাটাগরি দিয়ে খুঁজুন।'
+                : 'Search by name, SKU, brand, barcode, category, or sub-category.'}
+            </p>
           </div>
           <span className="products-count">{visibleProducts.length} {bengali ? 'টি পণ্য' : 'products'}</span>
         </div>
@@ -470,8 +1096,37 @@ export default function ProductsManagement({
             type="search"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
-            placeholder={bengali ? 'পণ্য খুঁজুন…' : 'Search products…'}
+            placeholder={bengali ? 'পণ্য খুঁজুন…' : 'Search products, categories, or sub-categories…'}
+            aria-label={bengali ? 'পণ্য খুঁজুন' : 'Search products'}
           />
+          <select
+            value={categoryFilterId}
+            onChange={(event) => {
+              setCategoryFilterId(event.target.value)
+              setSubcategoryFilterId('')
+            }}
+            aria-label={bengali ? 'ক্যাটাগরি অনুযায়ী ফিল্টার করুন' : 'Filter by category'}
+          >
+            <option value="">{bengali ? 'সব ক্যাটাগরি' : 'All categories'}</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>{category.category_name}</option>
+            ))}
+          </select>
+          <select
+            value={subcategoryFilterId}
+            onChange={(event) => setSubcategoryFilterId(event.target.value)}
+            disabled={!categoryFilterId || filterSubcategories.length === 0}
+            aria-label={bengali ? 'সাব-ক্যাটাগরি অনুযায়ী ফিল্টার করুন' : 'Filter by sub-category'}
+          >
+            <option value="">
+              {!categoryFilterId
+                ? (bengali ? 'আগে ক্যাটাগরি নির্বাচন করুন' : 'Select a category first')
+                : (bengali ? 'সব সাব-ক্যাটাগরি' : 'All sub-categories')}
+            </option>
+            {filterSubcategories.map((subcategory) => (
+              <option key={subcategory.id} value={subcategory.id}>{subcategory.subcategory_name}</option>
+            ))}
+          </select>
         </div>
         {loadingProducts ? (
           <div className="products-empty">{bengali ? 'লোড হচ্ছে…' : 'Loading products…'}</div>
@@ -479,7 +1134,7 @@ export default function ProductsManagement({
           <div className="products-empty">{bengali ? 'পণ্য দেখতে লগইন করার সময় একটি ব্যবসা নির্বাচন করুন।' : 'Select a business when logging in to view its products.'}</div>
         ) : visibleProducts.length === 0 ? (
           <div className="products-empty">
-            {searchText
+            {hasCatalogFilters
               ? (bengali ? 'কোনো পণ্য পাওয়া যায়নি।' : 'No products match your search.')
               : (bengali ? 'এখনও কোনো পণ্য যোগ করা হয়নি।' : 'No products have been added yet.')}
           </div>
@@ -488,10 +1143,14 @@ export default function ProductsManagement({
             <table className="products-table">
               <thead>
                 <tr>
+                  <th>{bengali ? 'পণ্যের ছবি' : 'PRODUCT IMAGE'}</th>
                   <th>{bengali ? 'পণ্য' : 'PRODUCT'}</th>
                   <th>SKU</th>
+                  <th>{bengali ? 'ক্যাটাগরি' : 'CATEGORY'}</th>
+                  <th>{bengali ? 'সাব-ক্যাটাগরি' : 'SUB-CATEGORY'}</th>
                   <th>{bengali ? 'একক' : 'UNIT'}</th>
-                  <th>{bengali ? 'ক্রয় মূল্য' : 'PURCHASE'}</th>
+                  <th>{bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'EXPECTED PURCHASE'}</th>
+                  <th>{bengali ? 'বর্তমান স্টকের গড় ক্রয়মূল্য' : 'CURRENT STOCK AVG. PURCHASE'}</th>
                   <th>{bengali ? 'বিক্রয় মূল্য' : 'SELLING'}</th>
                   <th>{bengali ? 'স্ট্যাটাস' : 'STATUS'}</th>
                   <th>{bengali ? 'ছবি / QR' : 'IMAGES / QR'}</th>
@@ -501,13 +1160,44 @@ export default function ProductsManagement({
               <tbody>
                 {visibleProducts.map((product) => (
                   <tr key={product.id}>
+                    <td className="products-table-image-cell">
+                      {product.primary_image_url ? (
+                        <img
+                          className="products-table-primary-image"
+                          src={product.primary_image_url}
+                          alt={product.product_name}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <span className="products-table-image-empty">—</span>
+                      )}
+                    </td>
                     <td>
                       <strong>{product.product_name}</strong>
                       <span>{[product.brand, product.model].filter(Boolean).join(' · ') || product.product_type}</span>
                     </td>
                     <td className="products-sku">{product.sku}</td>
+                    <td>{categoryNames.get(product.catalog_category_id ?? '') || '—'}</td>
+                    <td>{subcategoryNames.get(product.catalog_subcategory_id ?? '') || '—'}</td>
                     <td>{product.unit_symbol}</td>
                     <td>{currency(product.purchase_price)}</td>
+                    <td>
+                      {stockCalculationsByProduct?.has(product.id) ? (
+                        <div className="products-average-cell">
+                          <span>{currency(stockCalculationsByProduct.get(product.id)?.averageUnitPrice ?? 0)}</span>
+                          <button
+                            type="button"
+                            className="products-icon-button"
+                            title={bengali ? 'গড় ক্রয়মূল্যের হিসাব দেখুন' : 'View average purchase calculation'}
+                            aria-label={`${bengali ? 'গড় ক্রয়মূল্যের হিসাব দেখুন' : 'View average purchase calculation'}: ${product.product_name}`}
+                            onClick={() => void openStockCalculation(product.id)}
+                          >
+                            <Eye size={15} />
+                          </button>
+                        </div>
+                      ) : '—'}
+                    </td>
                     <td>{currency(product.selling_price)}</td>
                     <td>
                       <span className={`products-status ${product.is_active ? 'active' : 'inactive'}`}>
@@ -535,9 +1225,13 @@ export default function ProductsManagement({
                             title={bengali ? 'সম্পাদনা' : 'Edit product'}
                             aria-label={`${bengali ? 'সম্পাদনা' : 'Edit'} ${product.product_name}`}
                             onClick={() => {
+                              setProductQrScannerOpen(false)
+                              setProductQrError('')
                               setEditingProductId(product.id)
                               setForm(toForm(product))
                               setError('')
+                              setNotice('')
+                              setProductFormOpen(true)
                             }}
                           >
                             <Pencil size={15} />
@@ -579,7 +1273,11 @@ export default function ProductsManagement({
             <header className="products-media-heading">
               <div>
                 <h2 id="products-media-title">{selectedProduct.product_name}</h2>
-                <p>{selectedProduct.sku}{selectedProduct.barcode ? ` · ${selectedProduct.barcode}` : ''}</p>
+                <p>
+                  {[selectedProduct.sku, selectedProduct.barcode, selectedProduct.manufacturer_qr]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               </div>
               <button
                 type="button"
@@ -595,19 +1293,37 @@ export default function ProductsManagement({
               <section className="products-qr-card">
                 <div className="products-qr-image">
                   <QRCodeSVG
-                    value={selectedProduct.barcode?.trim() || selectedProduct.sku}
+                    value={selectedProduct.sku}
                     size={190}
                     level="M"
                   />
                 </div>
-                <h3>{bengali ? 'পণ্যের QR কোড' : 'Product QR code'}</h3>
+                <h3>{bengali ? 'সিস্টেম QR কোড' : 'System QR code'}</h3>
                 <p>
                   {bengali
-                    ? 'বারকোড থাকলে সেটি, অন্যথায় SKU কোডটি স্ক্যান হবে।'
-                    : 'Scans the barcode when set; otherwise scans the SKU.'}
+                    ? 'এই QR কোডটি সিস্টেম-তৈরি SKU স্ক্যান করবে।'
+                    : 'This QR code scans the system-generated SKU.'}
                 </p>
-                <code>{selectedProduct.barcode?.trim() || selectedProduct.sku}</code>
+                <code>{selectedProduct.sku}</code>
               </section>
+              {selectedProduct.manufacturer_qr && (
+                <section className="products-qr-card">
+                  <div className="products-qr-image">
+                    <QRCodeSVG
+                      value={selectedProduct.manufacturer_qr}
+                      size={190}
+                      level="M"
+                    />
+                  </div>
+                  <h3>{bengali ? 'প্রস্তুতকারকের QR কোড' : 'Manufacturer QR code'}</h3>
+                  <p>
+                    {bengali
+                      ? 'প্রস্তুতকারকের দেওয়া QR কোডের সংরক্ষিত তথ্য।'
+                      : 'Encodes the QR content provided by the manufacturer.'}
+                  </p>
+                  <code>{selectedProduct.manufacturer_qr}</code>
+                </section>
+              )}
 
               <section className="products-image-section">
                 <div className="products-image-heading">
@@ -625,17 +1341,19 @@ export default function ProductsManagement({
                         multiple
                         onChange={(event) => void handleImageSelection(event)}
                       />
-                      <button
-                        type="button"
-                        className="primary-button products-upload-button"
-                        disabled={imageUploading || productImages.length >= 4}
-                        onClick={() => imageInputRef.current?.click()}
-                      >
-                        <ImagePlus size={15} />
-                        {imageUploading
-                          ? (bengali ? 'আপলোড হচ্ছে…' : 'Uploading…')
-                          : (bengali ? 'ছবি যোগ করুন' : 'Add images')}
-                      </button>
+                      {productImages.length < 4 && (
+                        <button
+                          type="button"
+                          className="primary-button products-upload-button"
+                          disabled={imageUploading}
+                          onClick={() => imageInputRef.current?.click()}
+                        >
+                          <ImagePlus size={15} />
+                          {imageUploading
+                            ? (bengali ? 'আপলোড হচ্ছে…' : 'Uploading…')
+                            : (bengali ? 'ছবি যোগ করুন' : 'Add images')}
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -650,23 +1368,298 @@ export default function ProductsManagement({
                     {productImages.map((image) => (
                       <figure className="products-image-card" key={image.id}>
                         <img src={image.image_url} alt={image.alt_text ?? selectedProduct.product_name} />
-                        {image.is_primary && <span className="products-primary-image">{bengali ? 'প্রধান' : 'Primary'}</span>}
+                        {image.is_primary && !canManage && (
+                          <span className="products-primary-image">{bengali ? 'প্রধান' : 'Primary'}</span>
+                        )}
+                        <div className="products-image-card-footer">
+                          <figcaption>{image.alt_text ?? selectedProduct.product_name}</figcaption>
+                          {canManage && (
+                            <label className="products-image-primary-toggle">
+                              <input
+                                type="checkbox"
+                                checked={image.is_primary}
+                                disabled={busyImageId !== null || image.is_primary}
+                                onChange={(event) => {
+                                  if (event.currentTarget.checked) void setPrimaryImage(image)
+                                }}
+                              />
+                              <span>{bengali ? 'প্রধান' : 'Primary'}</span>
+                            </label>
+                          )}
+                        </div>
                         {canManage && (
                           <button
                             type="button"
                             className="products-image-delete"
                             aria-label={bengali ? 'ছবি মুছুন' : 'Remove image'}
                             title={bengali ? 'ছবি মুছুন' : 'Remove image'}
-                            disabled={busyImageId === image.id}
+                            disabled={busyImageId !== null}
                             onClick={() => void deleteImage(image)}
                           >
                             <Trash2 size={15} />
                           </button>
                         )}
-                        <figcaption>{image.alt_text ?? selectedProduct.product_name}</figcaption>
                       </figure>
                     ))}
                   </div>
+                )}
+              </section>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {stockCalculationProduct && selectedStockCalculation && (
+        <div
+          className="products-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeStockCalculation()
+          }}
+        >
+          <section
+            className="products-average-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="products-average-title"
+          >
+            <header className="products-media-heading">
+              <div>
+                <h2 id="products-average-title">
+                  {bengali
+                    ? `${stockCalculationProduct.product_name} — গড় ক্রয়মূল্যের হিসাব`
+                    : `${stockCalculationProduct.product_name} — Average purchase calculation`}
+                </h2>
+                <p>
+                  {bengali
+                    ? 'বর্তমান স্টকের FIFO মূল্য ও পরিমাণ থেকে হিসাব করা হয়েছে।'
+                    : 'Calculated from the remaining FIFO stock value and quantity.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="products-icon-button"
+                onClick={closeStockCalculation}
+                aria-label={bengali ? 'বন্ধ করুন' : 'Close'}
+              >
+                <X size={17} />
+              </button>
+            </header>
+
+            <div className="products-average-content">
+              <div className="products-average-summary">
+                <div>
+                  <span>{bengali ? 'বর্তমান স্টক' : 'Current stock'}</span>
+                  <strong>
+                    {formatStockQuantity(
+                      selectedStockCalculation.totalQuantity,
+                      stockCalculationProduct.unit_symbol,
+                      stockCalculationProduct.decimal_places,
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <span>{bengali ? 'বর্তমান FIFO মূল্য' : 'Current FIFO value'}</span>
+                  <strong>{currency(selectedStockCalculation.totalEstimatedValue)}</strong>
+                </div>
+                <div>
+                  <span>{bengali ? 'গড় ক্রয়মূল্য' : 'Average purchase price'}</span>
+                  <strong>
+                    {currency(selectedStockCalculation.averageUnitPrice)} / {stockCalculationProduct.unit_symbol}
+                  </strong>
+                </div>
+              </div>
+
+              <p className="products-average-formula">
+                <strong>
+                  {currency(selectedStockCalculation.totalEstimatedValue)}
+                  {' ÷ '}
+                  {selectedStockCalculation.totalQuantity.toLocaleString('en-IN', {
+                    maximumFractionDigits: stockCalculationProduct.decimal_places,
+                  })}
+                  {' = '}
+                  {currency(selectedStockCalculation.averageUnitPrice)}
+                  {' / '}
+                  {stockCalculationProduct.unit_symbol}
+                </strong>
+                <span>
+                  {bengali
+                    ? 'গড় ক্রয়মূল্য = বর্তমান FIFO মূল্য ÷ বর্তমান স্টক'
+                    : 'Average purchase price = current FIFO value ÷ current stock'}
+                </span>
+              </p>
+
+              <section className="products-average-breakdown">
+                <h3>{bengali ? 'শাখাভিত্তিক হিসাব' : 'Branch breakdown'}</h3>
+                <div className="products-average-table-wrap">
+                  <table className="products-average-table">
+                    <thead>
+                      <tr>
+                        <th>{bengali ? 'শাখা' : 'BRANCH'}</th>
+                        <th>{bengali ? 'বর্তমান স্টক' : 'CURRENT STOCK'}</th>
+                        <th>{bengali ? 'FIFO মূল্য' : 'FIFO VALUE'}</th>
+                        <th>{bengali ? 'গড় / একক' : 'AVG. / UNIT'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedStockCalculation.branches.map((branch) => (
+                        <tr key={branch.branchId}>
+                          <td>{branch.branchName}</td>
+                          <td>
+                            {formatStockQuantity(
+                              branch.quantity,
+                              stockCalculationProduct.unit_symbol,
+                              stockCalculationProduct.decimal_places,
+                            )}
+                          </td>
+                          <td>{currency(branch.estimatedValue)}</td>
+                          <td>
+                            {currency(branch.estimatedValue / branch.quantity)}
+                            {' / '}
+                            {stockCalculationProduct.unit_symbol}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th>{bengali ? 'মোট' : 'TOTAL'}</th>
+                        <th>
+                          {formatStockQuantity(
+                            selectedStockCalculation.totalQuantity,
+                            stockCalculationProduct.unit_symbol,
+                            stockCalculationProduct.decimal_places,
+                          )}
+                        </th>
+                        <th>{currency(selectedStockCalculation.totalEstimatedValue)}</th>
+                        <th>
+                          {currency(selectedStockCalculation.averageUnitPrice)}
+                          {' / '}
+                          {stockCalculationProduct.unit_symbol}
+                        </th>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </section>
+
+              <section className="products-average-breakdown products-stock-transactions">
+                <h3>{bengali ? 'ক্রয় ও বিক্রয়' : 'Purchases and sales'}</h3>
+                <p className="products-average-note">
+                  {bengali
+                    ? 'এখানে শুধু ক্রয় রসিদ ও বিক্রয় দেখানো হয়েছে। বর্তমান FIFO মূল্য অন্যান্য স্টক মুভমেন্টও অন্তর্ভুক্ত করতে পারে।'
+                    : 'This list includes purchase receipts and sales only. Current FIFO valuation may also include other stock movements.'}
+                </p>
+
+                {selectedStockTransactions?.status === 'loading' && (
+                  <p className="products-average-message">
+                    {bengali ? 'লেনদেন লোড হচ্ছে…' : 'Loading transactions…'}
+                  </p>
+                )}
+                {selectedStockTransactions?.status === 'error' && (
+                  <p className="products-average-message products-average-error" role="alert">
+                    {selectedStockTransactions.error}
+                  </p>
+                )}
+                {selectedStockTransactions?.status === 'loaded' && (
+                  <>
+                    <div className="products-average-summary products-transaction-summary">
+                      <div>
+                        <span>{bengali ? 'মোট ক্রয়' : 'Total purchased'}</span>
+                        <strong>
+                          {purchaseTotals.quantity}
+                          {' · '}
+                          {currency(purchaseTotals.cost)}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>{bengali ? 'মোট বিক্রিত (FIFO খরচ)' : 'Total sold (FIFO cost)'}</span>
+                        <strong>
+                          {saleTotals.quantity}
+                          {' · '}
+                          {currency(saleTotals.cost)}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {selectedStockTransactions.items.length === 0 ? (
+                      <p className="products-average-message">
+                        {bengali ? 'কোনো ক্রয় বা বিক্রয় লেনদেন পাওয়া যায়নি।' : 'No purchase or sale transactions found.'}
+                      </p>
+                    ) : (
+                      <div className="products-average-table-wrap">
+                        <table className="products-average-table products-transaction-table">
+                          <thead>
+                            <tr>
+                              <th>{bengali ? 'তারিখ' : 'DATE'}</th>
+                              <th>{bengali ? 'ধরন' : 'TYPE'}</th>
+                              <th>{bengali ? 'শাখা' : 'BRANCH'}</th>
+                              <th>{bengali ? 'পরিমাণ' : 'QUANTITY'}</th>
+                              <th>{bengali ? 'উপলব্ধ পরিমাণ / কোন ক্রয় থেকে বিক্রি' : 'AVAILABLE QUANTITY / SOLD FROM'}</th>
+                              <th>{bengali ? 'একক মূল্য' : 'UNIT COST'}</th>
+                              <th>{bengali ? 'মোট খরচ' : 'TOTAL COST'}</th>
+                              <th>{bengali ? 'লাভ' : 'PROFIT'}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedStockTransactions.items.map((transaction) => (
+                              <tr key={transaction.transaction_id}>
+                                <td>{new Date(transaction.movement_at).toLocaleString('en-IN')}</td>
+                                <td>{stockMovementLabel(transaction.movement_type)}</td>
+                                <td>{transaction.branch_name}</td>
+                                <td>
+                                  {formatStockQuantity(
+                                    Number(transaction.quantity),
+                                    transaction.unit_symbol,
+                                    transaction.unit_decimal_places,
+                                  )}
+                                </td>
+                                <td className={transaction.movement_type === 'purchase_in'
+                                  ? stockAvailabilityClass(
+                                    Number(transaction.available_quantity ?? 0),
+                                    Number(transaction.quantity),
+                                  )
+                                  : undefined}
+                                >
+                                  {transaction.movement_type === 'purchase_in' ? (
+                                    formatStockQuantity(
+                                      Number(transaction.available_quantity ?? 0),
+                                      transaction.unit_symbol,
+                                      transaction.unit_decimal_places,
+                                    )
+                                  ) : transaction.sources.length > 0 ? (
+                                    <div className="products-transaction-sources">
+                                      {transaction.sources.map((source) => (
+                                        <span key={source.transaction_id}>
+                                          {stockSourceLabel(source.movement_type)}
+                                          {' · '}
+                                          {formatStockQuantity(
+                                            Number(source.quantity),
+                                            source.unit_symbol,
+                                            source.unit_decimal_places,
+                                          )}
+                                          {' · '}
+                                          {new Date(source.movement_at).toLocaleString('en-IN')}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    bengali ? 'উৎসের তথ্য নেই' : 'Source details unavailable'
+                                  )}
+                                </td>
+                                <td>{currency(Number(transaction.unit_cost))}</td>
+                                <td>{currency(Number(transaction.total_cost))}</td>
+                                <td>
+                                  {transaction.movement_type === 'sale_out' && transaction.profit !== null
+                                    ? currency(Number(transaction.profit))
+                                    : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
                 )}
               </section>
             </div>

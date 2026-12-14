@@ -84,6 +84,106 @@ export interface BusinessTaxProfileVersionAssignment extends Omit<GlobalTaxProfi
   is_active: boolean
 }
 
+export interface ProductTaxAssignment {
+  product_id: string
+  product_name: string
+  sku: string
+  is_active: boolean
+  assignment_id: string | null
+  tax_profile_id: string | null
+  tax_profile_version_id: string | null
+  source_business_id: string | null
+  profile_code: string | null
+  profile_name: string | null
+  total_rate: number | null
+  tax_type_code: string | null
+  tax_type_name: string | null
+  version_number: number | null
+  effective_from: string | null
+  effective_to: string | null
+  effective_tax_profile_id?: string | null
+  effective_tax_profile_version_id?: string | null
+  effective_source_business_id?: string | null
+  effective_profile_code?: string | null
+  effective_profile_name?: string | null
+  effective_total_rate?: number | null
+  effective_tax_type_code?: string | null
+  effective_tax_type_name?: string | null
+  effective_version_number?: number | null
+  effective_mapping_rule_id?: string | null
+  effective_rule_set_id?: string | null
+  effective_rule_set_code?: string | null
+  effective_rule_set_version?: number | null
+  effective_mapping_at?: string | null
+  next_mapping_effective_at?: string | null
+}
+
+export interface ProductTaxAssignmentCreate {
+  product_id: string
+  tax_profile_id: string
+  tax_profile_version_id: string
+  effective_from?: string | null
+  effective_to?: string | null
+  assignment_source?: 'manual' | 'automatic' | 'scheduled'
+  tax_mapping_rule_id?: string | null
+  is_manual_override?: boolean
+}
+
+export interface TaxMappingRuleSet {
+  id: string
+  rule_set_code: string
+  version_number: number
+  rule_set_status: 'draft' | 'scheduled' | 'active' | 'retired' | 'cancelled'
+  manual_override_allowed: boolean
+  conflict_policy: string
+  effective_from: string | null
+  effective_to: string | null
+  schedule_id: string | null
+  schedule_status: 'pending' | 'activated' | 'cancelled' | 'failed' | null
+  created_at: string
+}
+
+export interface TaxMappingRule {
+  id: string
+  rule_set_id: string
+  tax_profile_version_id: string
+  match_scope: 'product' | 'hsn_sac' | 'subcategory' | 'category' | 'business_default'
+  product_id: string | null
+  product_name: string | null
+  product_sku: string | null
+  hsn_sac_code: string | null
+  category_id: string | null
+  category_name: string | null
+  priority: number
+  is_active: boolean
+  profile_code: string
+  profile_name: string
+  version_number: number
+  version_status: string
+  rule_set_code: string
+  rule_set_version: number
+  rule_set_status: TaxMappingRuleSet['rule_set_status']
+}
+
+export interface TaxMappingCategory {
+  id: string
+  parent_id: string | null
+  category_name: string
+  is_active: boolean
+}
+
+export interface TaxMappingPreview {
+  matched: boolean
+  reason: string
+  tax_profile_id?: string
+  tax_profile_version_id?: string
+  profile_code?: string
+  profile_name?: string
+  version_number?: number
+  match_scope?: TaxMappingRule['match_scope']
+  effective_at?: string
+}
+
 const businessParams = (businessId: string | null) =>
   businessId ? { params: { business_id: businessId } } : undefined
 
@@ -156,10 +256,64 @@ export const taxApi = {
   getSettings: (businessId: string | null) => apiClient.get('/tax/settings', businessParams(businessId)),
   saveSettings: (businessId: string | null, payload: Record<string, unknown>) =>
     apiClient.put('/tax/settings', payload, businessParams(businessId)),
-  previewMapping: (businessId: string | null, payload: { product_id?: string; hsn_sac_code?: string; category_id?: string }) =>
-    apiClient.post('/tax/mapping/preview', payload, businessParams(businessId)),
-  assignProductTax: (businessId: string | null, payload: Record<string, unknown>) =>
+  previewMapping: (businessId: string | null, payload: {
+    product_id?: string
+    hsn_sac_code?: string
+    category_id?: string
+    effective_at?: string
+  }) => apiClient.post<TaxMappingPreview>('/tax/mapping/preview', payload, businessParams(businessId)),
+  listTaxMappingData: (businessId: string | null) =>
+    apiClient.get<{ rule_sets: TaxMappingRuleSet[]; rules: TaxMappingRule[] }>(
+      '/tax/mapping/rule-sets',
+      businessParams(businessId),
+    ),
+  listTaxMappingCategories: (businessId: string | null) =>
+    apiClient.get<{ items: TaxMappingCategory[] }>('/tax/mapping/categories', businessParams(businessId)),
+  createTaxMappingRuleSet: (businessId: string | null, payload: {
+    rule_set_code: string
+    version_number: number
+    manual_override_allowed: boolean
+    conflict_policy: string
+  }) => apiClient.post<{ rule_set_id: string }>('/tax/mapping/rule-sets', payload, businessParams(businessId)),
+  createTaxMappingRule: (businessId: string | null, payload: {
+    rule_set_id: string
+    tax_profile_version_id: string
+    match_scope: TaxMappingRule['match_scope']
+    product_id?: string
+    hsn_sac_code?: string
+    category_id?: string
+  }) => apiClient.post<{ mapping_rule_id: string }>('/tax/mapping/rules', payload, businessParams(businessId)),
+  removeTaxMappingRule: (businessId: string | null, ruleId: string) =>
+    apiClient.delete<{ removed: boolean }>(`/tax/mapping/rules/${ruleId}`, businessParams(businessId)),
+  createTaxMappingProductRules: (businessId: string | null, payload: {
+    rule_set_id: string
+    tax_profile_version_id: string
+    product_ids: string[]
+  }) => apiClient.post<{ mapping_rule_ids: string[] }>('/tax/mapping/rules/products', payload, businessParams(businessId)),
+  excludeProductFromTaxMappingRuleSet: (businessId: string | null, ruleSetId: string, productId: string) =>
+    apiClient.delete<{ excluded: boolean }>(
+      `/tax/mapping/rule-sets/${ruleSetId}/products/${productId}`,
+      businessParams(businessId),
+    ),
+  scheduleTaxMappingRuleSet: (businessId: string | null, ruleSetId: string, effective_at: string) =>
+    apiClient.post<{ schedule_id: string }>(
+      `/tax/mapping/rule-sets/${ruleSetId}/schedule`,
+      { effective_at },
+      businessParams(businessId),
+    ),
+  cancelTaxMappingSchedule: (businessId: string | null, scheduleId: string) =>
+    apiClient.post<boolean>(`/tax/mapping/schedules/${scheduleId}/cancel`, {}, businessParams(businessId)),
+  assignProductTax: (businessId: string | null, payload: ProductTaxAssignmentCreate) =>
     apiClient.post('/tax/product-assignments', payload, businessParams(businessId)),
+  unassignProductTax: (businessId: string | null, productId: string) =>
+    apiClient.delete(`/tax/product-assignments/${productId}`, businessParams(businessId)),
+  listProductTaxAssignments: async (businessId: string | null) => {
+    const response = await apiClient.get<{ items: ProductTaxAssignment[] }>(
+      '/tax/product-assignments',
+      businessParams(businessId),
+    )
+    return response.data.items
+  },
   getAudit: (businessId: string | null) => apiClient.get<{ items: unknown[] }>('/tax/audit', businessParams(businessId)),
   listSchedules: (businessId: string | null) => apiClient.get<{ items: unknown[] }>('/tax/schedules', businessParams(businessId)),
   createSchedule: (businessId: string | null, payload: Record<string, unknown>) => apiClient.post('/tax/schedules', payload, businessParams(businessId)),

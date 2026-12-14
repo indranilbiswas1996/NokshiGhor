@@ -21,7 +21,7 @@ def _raise_product_error(exc: SQLAlchemyError) -> None:
     if sqlstate == "23505":
         raise HTTPException(
             status_code=409,
-            detail="A product with this SKU or barcode already exists.",
+            detail="A product with this SKU, barcode, or manufacturer QR already exists.",
         ) from exc
     if sqlstate in ("P0001", "23503", "23514", "22P02", "22003", "22023"):
         raise HTTPException(status_code=400, detail=message) from exc
@@ -69,8 +69,42 @@ def create_product(
                 "product": json.dumps(payload),
             },
         ).scalar_one()
-        db.commit()
         product_id = str(result["id"])
+        db.execute(
+            text("""
+                SELECT public.fn_business_product_set_catalog_categories(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:product_id AS UUID),
+                    CAST(:catalog_category_id AS UUID),
+                    CAST(:catalog_subcategory_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "product_id": product_id,
+                "catalog_category_id": payload.get("catalog_category_id"),
+                "catalog_subcategory_id": payload.get("catalog_subcategory_id"),
+            },
+        )
+        db.execute(
+            text("""
+                SELECT public.fn_business_product_set_manufacturer_qr(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:product_id AS UUID),
+                    :manufacturer_qr
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "product_id": product_id,
+                "manufacturer_qr": payload.get("manufacturer_qr"),
+            },
+        )
+        db.commit()
         return next(
             product for product in list_products(db, actor_user_id, business_id)
             if str(product["id"]) == product_id
@@ -131,6 +165,40 @@ def update_product(
                 "product": json.dumps(payload),
             },
         ).scalar_one()
+        db.execute(
+            text("""
+                SELECT public.fn_business_product_set_catalog_categories(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:product_id AS UUID),
+                    CAST(:catalog_category_id AS UUID),
+                    CAST(:catalog_subcategory_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "product_id": product_id,
+                "catalog_category_id": payload.get("catalog_category_id"),
+                "catalog_subcategory_id": payload.get("catalog_subcategory_id"),
+            },
+        )
+        db.execute(
+            text("""
+                SELECT public.fn_business_product_set_manufacturer_qr(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:product_id AS UUID),
+                    :manufacturer_qr
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "product_id": product_id,
+                "manufacturer_qr": payload.get("manufacturer_qr"),
+            },
+        )
         db.commit()
         return next(
             product for product in list_products(db, actor_user_id, business_id)
@@ -278,6 +346,46 @@ def add_product_image(
         ).scalar_one()
         db.commit()
         image_id = str(result["id"])
+        return next(
+            image for image in list_product_images(
+                db, actor_user_id, business_id, product_id
+            )
+            if str(image["id"]) == image_id
+        )
+    except StopIteration as exc:
+        raise HTTPException(status_code=404, detail="Product image was not found after saving.") from exc
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        db.rollback()
+        _raise_product_error(exc)
+
+
+def set_product_image_primary(
+    db: Session,
+    actor_user_id: str,
+    business_id: str,
+    product_id: str,
+    image_id: str,
+) -> dict:
+    try:
+        db.execute(
+            text("""
+                SELECT public.fn_business_product_image_set_primary(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:product_id AS UUID),
+                    CAST(:image_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "product_id": product_id,
+                "image_id": image_id,
+            },
+        ).scalar_one()
+        db.commit()
         return next(
             image for image in list_product_images(
                 db, actor_user_id, business_id, product_id

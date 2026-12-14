@@ -40,14 +40,22 @@ from app.services.tax_configuration_service import (
     get_tax_settings,
     upsert_tax_settings,
     assign_product_tax,
+    unassign_product_tax,
     preview_mapping,
     get_audit_history,
     create_schedule,
     cancel_schedule,
     list_schedules,
     get_assignment_history,
+    list_product_tax_assignments,
+    exclude_product_from_tax_mapping_rule_set,
+    remove_tax_mapping_rule,
     get_mapping_history,
     get_tax_report,
+    list_tax_mapping_data,
+    list_tax_mapping_categories,
+    schedule_tax_mapping_rule_set,
+    cancel_tax_mapping_schedule,
     list_tax_profile_versions,
     set_tax_profile_version_status,
     list_global_tax_profile_versions,
@@ -65,6 +73,8 @@ from app.schemas.tax import (
     TaxScheduleCreate,
     TaxMappingRuleSetCreate,
     TaxMappingRuleCreate,
+    TaxMappingProductRulesCreate,
+    TaxMappingScheduleCreate,
     TaxProfileVersionStatusUpdate,
 )
 
@@ -399,8 +409,40 @@ def save_tax_settings(payload: BusinessTaxSettingsUpdate, db: Annotated[Session,
 
 
 @router.post("/product-assignments")
-def create_product_tax_assignment(payload: ProductTaxAssignmentCreate, db: Annotated[Session, Depends(get_db)], current_user=Depends(get_current_user), current_business=Depends(require_tax_context("tax.manage"))):
+def create_product_tax_assignment(payload: ProductTaxAssignmentCreate, db: Annotated[Session, Depends(get_db)], current_user=Depends(get_current_user), current_business=Depends(require_tax_context("tax.assignment.view"))):
     return {"assignment_id": str(assign_product_tax(db, current_user["id"], current_business["id"], payload))}
+
+
+@router.delete("/product-assignments/{product_id}")
+def delete_product_tax_assignment(
+    product_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.assignment.view")),
+):
+    return {
+        "unassigned": unassign_product_tax(
+            db,
+            current_user["id"],
+            current_business["id"],
+            product_id,
+        )
+    }
+
+
+@router.get("/product-assignments")
+def read_product_tax_assignments(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.assignment.view")),
+):
+    return {
+        "items": list_product_tax_assignments(
+            db,
+            current_user["id"],
+            current_business["id"],
+        )
+    }
 
 
 @router.post("/mapping/rule-sets", status_code=status.HTTP_201_CREATED)
@@ -421,6 +463,24 @@ def create_tax_mapping_rule_set(payload: TaxMappingRuleSetCreate, db: Annotated[
     return {"rule_set_id": str(result)}
 
 
+@router.get("/mapping/rule-sets")
+def read_tax_mapping_data(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.view")),
+):
+    return list_tax_mapping_data(db, current_user["id"], current_business["id"])
+
+
+@router.get("/mapping/categories")
+def read_tax_mapping_categories(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.view")),
+):
+    return {"items": list_tax_mapping_categories(db, current_user["id"], current_business["id"])}
+
+
 @router.post("/mapping/rules", status_code=status.HTTP_201_CREATED)
 def create_tax_mapping_rule(payload: TaxMappingRuleCreate, db: Annotated[Session, Depends(get_db)], current_user=Depends(get_current_user), current_business=Depends(require_tax_context("tax.manage"))):
     from sqlalchemy import text
@@ -439,9 +499,102 @@ def create_tax_mapping_rule(payload: TaxMappingRuleCreate, db: Annotated[Session
     return {"mapping_rule_id": str(result)}
 
 
+@router.delete("/mapping/rules/{rule_id}")
+def remove_tax_mapping_rule_route(
+    rule_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.manage")),
+):
+    removed = remove_tax_mapping_rule(
+        db,
+        current_user["id"],
+        current_business["id"],
+        rule_id,
+    )
+    return {"removed": removed}
+
+
+@router.post("/mapping/rules/products", status_code=status.HTTP_201_CREATED)
+def create_tax_mapping_product_rules(
+    payload: TaxMappingProductRulesCreate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.manage")),
+):
+    rule_ids = []
+    for product_id in payload.product_ids:
+        result = db.execute(text("""
+            SELECT public.fn_create_tax_mapping_rule(
+                CAST(:u AS UUID), CAST(:b AS UUID), CAST(:rule_set_id AS UUID),
+                CAST(:profile_version_id AS UUID), 'product', CAST(:product_id AS UUID),
+                NULL, NULL)
+        """), {
+            "u": str(current_user["id"]),
+            "b": str(current_business["id"]),
+            "rule_set_id": str(payload.rule_set_id),
+            "profile_version_id": str(payload.tax_profile_version_id),
+            "product_id": str(product_id),
+        }).scalar_one()
+        rule_ids.append(str(result))
+    db.commit()
+    return {"mapping_rule_ids": rule_ids}
+
+
+@router.delete("/mapping/rule-sets/{rule_set_id}/products/{product_id}")
+def exclude_product_from_tax_mapping_rule_set_route(
+    rule_set_id: UUID,
+    product_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.manage")),
+):
+    excluded = exclude_product_from_tax_mapping_rule_set(
+        db,
+        current_user["id"],
+        current_business["id"],
+        rule_set_id,
+        product_id,
+    )
+    return {"excluded": excluded}
+
+
 @router.post("/mapping/preview")
 def preview_tax_mapping(payload: TaxMappingPreviewRequest, db: Annotated[Session, Depends(get_db)], current_user=Depends(get_current_user), current_business=Depends(require_tax_context("tax.view"))):
     return preview_mapping(db, current_user["id"], current_business["id"], payload)
+
+
+@router.post("/mapping/rule-sets/{rule_set_id}/schedule", status_code=status.HTTP_201_CREATED)
+def schedule_tax_mapping_rule_set_route(
+    rule_set_id: UUID,
+    payload: TaxMappingScheduleCreate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.manage")),
+):
+    schedule_id = schedule_tax_mapping_rule_set(
+        db,
+        current_user["id"],
+        current_business["id"],
+        rule_set_id,
+        payload.effective_at,
+    )
+    return {"schedule_id": str(schedule_id)}
+
+
+@router.post("/mapping/schedules/{schedule_id}/cancel")
+def cancel_tax_mapping_schedule_route(
+    schedule_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_tax_context("tax.manage")),
+):
+    return cancel_tax_mapping_schedule(
+        db,
+        current_user["id"],
+        current_business["id"],
+        schedule_id,
+    )
 
 
 @router.get("/audit")

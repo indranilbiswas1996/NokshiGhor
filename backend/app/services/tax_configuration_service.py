@@ -26,6 +26,8 @@ def _execute(db: Session, statement: str, params: dict):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only the latest version can be active") from exc
         if "not found" in message.lower() or "inactive" in message.lower():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=message) from exc
+        if sqlstate == "P0001":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=message) from exc
         if "duplicate" in message.lower() or "unique" in message.lower():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A duplicate tax record already exists") from exc
         logger.exception("Tax configuration database operation failed")
@@ -202,12 +204,162 @@ def assign_product_tax(db: Session, user_id: UUID, business_id: UUID, payload):
     return result
 
 
+def unassign_product_tax(db: Session, user_id: UUID, business_id: UUID, product_id: UUID):
+    result = _execute(
+        db,
+        """
+        SELECT public.fn_unassign_product_tax(
+            CAST(:u AS UUID),
+            CAST(:b AS UUID),
+            CAST(:product_id AS UUID)
+        )
+        """,
+        {"u": str(user_id), "b": str(business_id), "product_id": str(product_id)},
+    ).scalar()
+    db.commit()
+    return result
+
+
+def list_product_tax_assignments(db: Session, user_id: UUID, business_id: UUID):
+    return _execute(
+        db,
+        """
+        SELECT public.fn_list_product_tax_assignments(
+            CAST(:u AS UUID),
+            CAST(:b AS UUID)
+        )
+        """,
+        {"u": str(user_id), "b": str(business_id)},
+    ).scalar()
+
+
+def exclude_product_from_tax_mapping_rule_set(
+    db: Session,
+    user_id: UUID,
+    business_id: UUID,
+    rule_set_id: UUID,
+    product_id: UUID,
+):
+    result = _execute(
+        db,
+        """
+        SELECT public.fn_exclude_product_from_tax_mapping_rule_set(
+            CAST(:u AS UUID),
+            CAST(:b AS UUID),
+            CAST(:rule_set_id AS UUID),
+            CAST(:product_id AS UUID)
+        )
+        """,
+        {
+            "u": str(user_id),
+            "b": str(business_id),
+            "rule_set_id": str(rule_set_id),
+            "product_id": str(product_id),
+        },
+    ).scalar_one()
+    db.commit()
+    return result
+
+
+def remove_tax_mapping_rule(
+    db: Session,
+    user_id: UUID,
+    business_id: UUID,
+    rule_id: UUID,
+):
+    result = _execute(
+        db,
+        """
+        SELECT public.fn_remove_tax_mapping_rule(
+            CAST(:u AS UUID),
+            CAST(:b AS UUID),
+            CAST(:rule_id AS UUID)
+        )
+        """,
+        {
+            "u": str(user_id),
+            "b": str(business_id),
+            "rule_id": str(rule_id),
+        },
+    ).scalar_one()
+    db.commit()
+    return result
+
+
 def preview_mapping(db: Session, user_id: UUID, business_id: UUID, payload):
     result = _execute(db, """
-        SELECT public.fn_preview_product_tax_mapping(CAST(:u AS UUID), CAST(:b AS UUID), CAST(:product_id AS UUID),
-            :hsn_sac_code, CAST(:category_id AS UUID))
+        SELECT public.fn_preview_product_tax_mapping_at(
+            CAST(:u AS UUID), CAST(:b AS UUID), CAST(:product_id AS UUID),
+            :hsn_sac_code, CAST(:category_id AS UUID), CAST(:effective_at AS TIMESTAMPTZ)
+        )
     """, {"u": str(user_id), "b": str(business_id), "product_id": str(payload.product_id) if payload.product_id else None,
-          "hsn_sac_code": payload.hsn_sac_code, "category_id": str(payload.category_id) if payload.category_id else None}).scalar()
+          "hsn_sac_code": payload.hsn_sac_code, "category_id": str(payload.category_id) if payload.category_id else None,
+          "effective_at": payload.effective_at.isoformat() if payload.effective_at else None}).scalar()
+    db.commit()
+    return result
+
+
+def list_tax_mapping_data(db: Session, user_id: UUID, business_id: UUID):
+    return _execute(
+        db,
+        "SELECT public.fn_list_tax_mapping_data(CAST(:u AS UUID), CAST(:b AS UUID))",
+        {"u": str(user_id), "b": str(business_id)},
+    ).scalar()
+
+
+def list_tax_mapping_categories(db: Session, user_id: UUID, business_id: UUID):
+    return _execute(
+        db,
+        "SELECT public.fn_list_tax_mapping_categories(CAST(:u AS UUID), CAST(:b AS UUID))",
+        {"u": str(user_id), "b": str(business_id)},
+    ).scalar()
+
+
+def schedule_tax_mapping_rule_set(
+    db: Session,
+    user_id: UUID,
+    business_id: UUID,
+    rule_set_id: UUID,
+    effective_at: datetime,
+):
+    result = _execute(
+        db,
+        """
+        SELECT public.fn_schedule_tax_mapping_rule_set(
+            CAST(:u AS UUID), CAST(:b AS UUID), CAST(:rule_set_id AS UUID),
+            CAST(:effective_at AS TIMESTAMPTZ)
+        )
+        """,
+        {
+            "u": str(user_id),
+            "b": str(business_id),
+            "rule_set_id": str(rule_set_id),
+            "effective_at": effective_at.isoformat(),
+        },
+    ).scalar_one()
+    db.commit()
+    return result
+
+
+def cancel_tax_mapping_schedule(
+    db: Session,
+    user_id: UUID,
+    business_id: UUID,
+    schedule_id: UUID,
+):
+    result = _execute(
+        db,
+        """
+        SELECT public.fn_cancel_tax_mapping_schedule(
+            CAST(:u AS UUID), CAST(:b AS UUID), CAST(:schedule_id AS UUID)
+        )
+        """,
+        {
+            "u": str(user_id),
+            "b": str(business_id),
+            "schedule_id": str(schedule_id),
+        },
+    ).scalar_one()
     db.commit()
     return result
 

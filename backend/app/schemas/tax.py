@@ -1,5 +1,5 @@
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID
 
@@ -255,6 +255,25 @@ class TaxMappingPreviewRequest(BaseModel):
     product_id: UUID | None = None
     hsn_sac_code: str | None = None
     category_id: UUID | None = None
+    effective_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_effective_at(self):
+        if self.effective_at is not None and self.effective_at.tzinfo is None:
+            raise ValueError("effective_at must include a timezone")
+        return self
+
+
+class TaxMappingScheduleCreate(BaseModel):
+    effective_at: datetime
+
+    @model_validator(mode="after")
+    def validate_effective_at(self):
+        if self.effective_at.tzinfo is None:
+            raise ValueError("effective_at must include a timezone")
+        if self.effective_at <= datetime.now(timezone.utc):
+            raise ValueError("effective_at must be in the future")
+        return self
 
 
 class TaxScheduleCreate(BaseModel):
@@ -290,6 +309,18 @@ class TaxMappingRuleCreate(BaseModel):
     product_id: UUID | None = None
     hsn_sac_code: str | None = None
     category_id: UUID | None = None
+
+
+class TaxMappingProductRulesCreate(BaseModel):
+    rule_set_id: UUID
+    tax_profile_version_id: UUID
+    product_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_product_ids(self):
+        if len(set(self.product_ids)) != len(self.product_ids):
+            raise ValueError("product_ids must not contain duplicates")
+        return self
 
 
 class TaxProfileListResponse(BaseModel):
