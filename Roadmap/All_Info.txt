@@ -54,3 +54,28 @@ Priority	Topic
 আমার পরামর্শ: প্রথমে Branch Management-এর ১–৮ নম্বর সম্পূর্ণ করি। এরপর Sales, Inventory, Purchase এবং Accounts-এর সঙ্গে Branch Integration করব।
 
 প্রতিটি Feature-এ আমাদের নিয়ম থাকবে: Backend → Frontend → API Connection → Testing। অপ্রয়োজনীয় অতিরিক্ত কাজ না করে দ্রুত এগোব।
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+It needs to be developed across these areas—not just the Product page:
+
+Product setup: Choose a base stock unit (for example, meter), add alternate units (foot, roll), define conversions and permitted decimal precision. For variable-length rolls, support recording each roll’s actual length.
+Purchasing and receiving: Let staff enter quantities in the supplier’s unit, then convert them into base stock.
+Sales/POS: Let staff sell in any configured unit, use the appropriate price, and deduct the equivalent base quantity.
+Inventory operations: Apply conversions to adjustments, transfers, returns, and stock counts.
+Reports and valuation: Track stock consistently in the base unit, with optional converted-unit displays.
+Backend and database: Store unit conversions and ensure stock changes happen correctly and atomically.
+For example, a standard 100-meter roll can use a fixed conversion; a roll of unknown length needs its length recorded when received.

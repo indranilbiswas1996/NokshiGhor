@@ -45,6 +45,11 @@
   height: 38px;
 }
 
+.products-form select option.products-no-tax-option {
+  background-color: #fee2e2;
+  color: #b42318;
+}
+
 .products-form textarea {
   resize: vertical;
 }

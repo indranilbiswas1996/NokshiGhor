@@ -70,8 +70,12 @@ class OpeningStockUpdateRequest(BaseModel):
         return items
 class OpeningStockDraftItemResponse(BaseModel):
     product_id: UUID
+    product_name: str | None = None
+    sku: str | None = None
     quantity: Decimal
     unit_id: UUID
+    unit_name: str | None = None
+    unit_symbol: str | None = None
     unit_cost: Decimal
     notes: str | None = None
 

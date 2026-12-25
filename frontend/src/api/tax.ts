@@ -175,6 +175,7 @@ export interface TaxMappingCategory {
 export interface TaxMappingPreview {
   matched: boolean
   reason: string
+  manual_override_allowed?: boolean
   tax_profile_id?: string
   tax_profile_version_id?: string
   profile_code?: string

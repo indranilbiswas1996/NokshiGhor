@@ -56,4 +56,15 @@ export const openingStockApi = {
     )
     return response.data
   },
+
+  async deleteDraft(
+    documentId: string,
+    branchId?: string | null,
+  ): Promise<OpeningStockResponse> {
+    const response = await apiClient.delete<OpeningStockResponse>(
+      `/opening-stock/${documentId}/draft`,
+      { params: branchId ? { branch_id: branchId } : undefined }
+    )
+    return response.data
+  },
 }

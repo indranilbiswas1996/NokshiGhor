@@ -24,8 +24,12 @@ export interface OpeningStockResponse {
 
 export interface OpeningStockDraftItem {
   product_id: string
+  product_name?: string | null
+  sku?: string | null
   quantity: number
   unit_id: string
+  unit_name?: string | null
+  unit_symbol?: string | null
   unit_cost: number
   notes: string | null
 }

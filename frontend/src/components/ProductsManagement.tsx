@@ -5,6 +5,12 @@ import { QRCodeSVG } from 'qrcode.react'
 import { inventoryApi, type ProductStockTransaction } from '../api/inventory'
 import { productsApi, type BusinessProduct, type ProductImage, type ProductPayload, type ProductUnitOption } from '../api/products'
 import { categoriesApi, type ProductCategory } from '../api/categories'
+import { brandsApi, type BusinessBrand } from '../api/brands'
+import {
+  taxApi,
+  type BusinessTaxProfileVersionAssignment,
+  type ProductTaxAssignment,
+} from '../api/tax'
 import { readProductImage } from '../utils/productImage'
 import './ProductsManagement.css'
 
@@ -47,6 +53,8 @@ interface StockAverageCalculation {
   totalEstimatedValue: number
   averageUnitPrice: number
 }
+
+const NO_TAX_SELECTION = 'no-tax'
 
 const emptyForm: ProductFormState = {
   product_name: '',
@@ -143,6 +151,21 @@ export default function ProductsManagement({
   const stockTransactionRequestId = useRef(0)
   const [units, setUnits] = useState<ProductUnitOption[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
+  const [brandData, setBrandData] = useState<{
+    businessId: string
+    brands: BusinessBrand[]
+    error: string
+  } | null>(null)
+  const [taxAssignmentData, setTaxAssignmentData] = useState<{
+    businessId: string
+    assignments: BusinessTaxProfileVersionAssignment[]
+    error: string
+  } | null>(null)
+  const [productTaxAssignmentData, setProductTaxAssignmentData] = useState<{
+    businessId: string
+    assignments: ProductTaxAssignment[]
+    error: string
+  } | null>(null)
   const [selectedProduct, setSelectedProduct] = useState<BusinessProduct | null>(null)
   const [productImages, setProductImages] = useState<ProductImage[]>([])
   const [completedImageRequestKey, setCompletedImageRequestKey] = useState('')
@@ -157,6 +180,7 @@ export default function ProductsManagement({
   const [productQrError, setProductQrError] = useState('')
   const [form, setForm] = useState<ProductFormState>(emptyForm)
   const [editingProductId, setEditingProductId] = useState<string | null>(null)
+  const [selectedTaxVersionId, setSelectedTaxVersionId] = useState<string | null>(null)
   const [productFormOpen, setProductFormOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [categoryFilterId, setCategoryFilterId] = useState('')
@@ -377,6 +401,145 @@ export default function ProductsManagement({
     if (!selectedBusinessId) return
 
     let current = true
+    void brandsApi.getBusinessBrands(selectedBusinessId)
+      .then(({ brands: businessBrands }) => {
+        if (current) {
+          setBrandData({
+            businessId: selectedBusinessId,
+            brands: businessBrands,
+            error: '',
+          })
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (current) {
+          setBrandData({
+            businessId: selectedBusinessId,
+            brands: [],
+            error: getErrorMessage(requestError),
+          })
+        }
+      })
+
+    return () => {
+      current = false
+    }
+  }, [selectedBusinessId])
+
+  const currentBrandData = brandData?.businessId === selectedBusinessId
+    ? brandData
+    : null
+  const brands = currentBrandData?.brands ?? []
+  const brandsLoading = Boolean(selectedBusinessId) && !currentBrandData
+  const brandsError = currentBrandData?.error ?? ''
+
+  useEffect(() => {
+    if (!selectedBusinessId) return
+
+    let current = true
+    void taxApi.listBusinessProfileVersionAssignments(selectedBusinessId)
+      .then((assignments) => {
+        if (current) {
+          setTaxAssignmentData({
+            businessId: selectedBusinessId,
+            assignments,
+            error: '',
+          })
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (current) {
+          setTaxAssignmentData({
+            businessId: selectedBusinessId,
+            assignments: [],
+            error: getErrorMessage(requestError),
+          })
+        }
+      })
+
+    return () => {
+      current = false
+    }
+  }, [selectedBusinessId])
+
+  useEffect(() => {
+    if (!selectedBusinessId) return
+
+    let current = true
+    void taxApi.listProductTaxAssignments(selectedBusinessId)
+      .then((assignments) => {
+        if (current) {
+          setProductTaxAssignmentData({
+            businessId: selectedBusinessId,
+            assignments,
+            error: '',
+          })
+        }
+      })
+      .catch((requestError: unknown) => {
+        if (current) {
+          setProductTaxAssignmentData({
+            businessId: selectedBusinessId,
+            assignments: [],
+            error: getErrorMessage(requestError),
+          })
+        }
+      })
+
+    return () => {
+      current = false
+    }
+  }, [selectedBusinessId])
+
+  const currentTaxAssignmentData = taxAssignmentData?.businessId === selectedBusinessId
+    ? taxAssignmentData
+    : null
+  const taxAssignments = currentTaxAssignmentData?.assignments ?? []
+  const taxAssignmentsLoading = Boolean(selectedBusinessId) && !currentTaxAssignmentData
+  const taxAssignmentsError = currentTaxAssignmentData?.error ?? ''
+  const activeBusinessTaxVersions = taxAssignments.filter((assignment) => (
+    assignment.is_active
+    && assignment.version_status === 'active'
+    && Number.isFinite(Number(assignment.total_rate))
+    && Number(assignment.total_rate) >= 0
+    && Number(assignment.total_rate) <= 100
+  ))
+  const currentProductTaxAssignmentData = productTaxAssignmentData?.businessId === selectedBusinessId
+    ? productTaxAssignmentData
+    : null
+  const productTaxAssignmentsLoading = Boolean(selectedBusinessId) && !currentProductTaxAssignmentData
+  const productTaxAssignmentsError = currentProductTaxAssignmentData?.error ?? ''
+  const currentProductTaxAssignment = currentProductTaxAssignmentData?.assignments.find(
+    (assignment) => assignment.product_id === editingProductId,
+  )
+  const currentEffectiveTaxVersionId = currentProductTaxAssignment?.effective_tax_profile_version_id
+    ?? currentProductTaxAssignment?.tax_profile_version_id
+    ?? ''
+  const currentEffectiveTaxRate = currentProductTaxAssignment?.effective_total_rate
+    ?? currentProductTaxAssignment?.total_rate
+  const currentTaxChoice = selectedTaxVersionId
+    ?? (currentEffectiveTaxVersionId || NO_TAX_SELECTION)
+  const selectedBusinessTaxVersion = activeBusinessTaxVersions.find(
+    (assignment) => assignment.tax_profile_version_id === currentTaxChoice,
+  )
+  const selectedProductTaxRate = currentTaxChoice === NO_TAX_SELECTION
+    ? 0
+    : selectedBusinessTaxVersion
+      ? Number(selectedBusinessTaxVersion.total_rate)
+      : currentTaxChoice === currentEffectiveTaxVersionId
+        && currentEffectiveTaxRate !== null
+        && currentEffectiveTaxRate !== undefined
+        ? Number(currentEffectiveTaxRate)
+        : 0
+  const currentEffectiveTaxCode = currentProductTaxAssignment?.effective_tax_type_code
+    ?? currentProductTaxAssignment?.tax_type_code
+    ?? 'Current tax'
+  const currentTaxChoiceLabel = `${currentEffectiveTaxCode} : ${Number(currentEffectiveTaxRate ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 4 })}%`
+
+  useEffect(() => {
+    if (!selectedBusinessId) return
+
+    let current = true
     void inventoryApi.getInventory()
       .then(({ items }) => {
         if (!current) return
@@ -502,6 +665,7 @@ export default function ProductsManagement({
 
   const resetForm = useCallback(() => {
     setEditingProductId(null)
+    setSelectedTaxVersionId(NO_TAX_SELECTION)
     setProductFormOpen(false)
     setProductQrScannerOpen(false)
     setProductQrError('')
@@ -532,14 +696,160 @@ export default function ProductsManagement({
     setError('')
     setNotice('')
     try {
-      const payload = toPayload(form)
-      if (editingProductId) {
-        await productsApi.updateProduct(selectedBusinessId, editingProductId, payload)
-        setNotice(bengali ? 'পণ্য আপডেট করা হয়েছে।' : 'Product updated.')
-      } else {
-        await productsApi.createProduct(selectedBusinessId, payload)
-        setNotice(bengali ? 'পণ্য যোগ করা হয়েছে।' : 'Product added.')
+      const selectedProfile = activeBusinessTaxVersions.find(
+        (assignment) => assignment.tax_profile_version_id === currentTaxChoice,
+      )
+      const existingAssignment = editingProductId
+        ? currentProductTaxAssignment
+        : undefined
+      const effectiveVersionId = existingAssignment?.effective_tax_profile_version_id
+        ?? existingAssignment?.tax_profile_version_id
+        ?? ''
+      const selectedTaxWouldChange = currentTaxChoice === NO_TAX_SELECTION
+        ? Boolean(
+          effectiveVersionId
+          || existingAssignment?.assignment_id
+          || existingAssignment?.effective_mapping_rule_id,
+        )
+        : Boolean(selectedProfile && selectedProfile.tax_profile_version_id !== effectiveVersionId)
+      const existingProduct = editingProductId
+        ? products.find((product) => product.id === editingProductId)
+        : undefined
+      const categoryChanged = Boolean(existingProduct
+        && existingProduct.catalog_category_id !== (form.catalog_category_id || null))
+      const taxCriteriaChanged = Boolean(existingProduct && (
+        categoryChanged
+        || (existingProduct.hsn_sac_code ?? '').trim() !== form.hsn_sac_code.trim()
+      ))
+
+      if (!editingProductId || (!categoryChanged && (selectedTaxWouldChange || taxCriteriaChanged))) {
+        const { data: preview } = await taxApi.previewMapping(selectedBusinessId, {
+          product_id: editingProductId ?? undefined,
+          hsn_sac_code: form.hsn_sac_code.trim() || undefined,
+          category_id: form.catalog_category_id || undefined,
+        })
+        if (
+          preview.matched
+          && preview.tax_profile_version_id !== selectedProfile?.tax_profile_version_id
+          && preview.manual_override_allowed !== true
+        ) {
+          throw new Error(
+            bengali
+              ? 'বর্তমান স্বয়ংক্রিয় ট্যাক্স ম্যাপিং পণ্য-নির্দিষ্ট হার পরিবর্তনের অনুমতি দেয় না।'
+              : 'The matching automatic tax mapping does not allow a product-specific tax override.',
+          )
+        }
       }
+
+      const payload = {
+        ...toPayload(form),
+        tax_rate: selectedProductTaxRate,
+      }
+      let savedProduct: BusinessProduct
+      if (editingProductId) {
+        savedProduct = await productsApi.updateProduct(selectedBusinessId, editingProductId, payload)
+      } else {
+        savedProduct = await productsApi.createProduct(selectedBusinessId, payload)
+      }
+
+      if (currentTaxChoice === NO_TAX_SELECTION || selectedProfile) {
+        try {
+          if (categoryChanged) {
+            const { data: preview } = await taxApi.previewMapping(selectedBusinessId, {
+              product_id: savedProduct.id,
+              hsn_sac_code: form.hsn_sac_code.trim() || undefined,
+              category_id: form.catalog_category_id || undefined,
+            })
+            if (
+              preview.matched
+              && preview.tax_profile_version_id !== selectedProfile?.tax_profile_version_id
+              && preview.manual_override_allowed !== true
+            ) {
+              throw new Error(
+                bengali
+                  ? 'পণ্য সংরক্ষিত হয়েছে, কিন্তু নতুন ক্যাটাগরির স্বয়ংক্রিয় ট্যাক্স ম্যাপিং হার পরিবর্তনের অনুমতি দেয় না।'
+                  : 'The product was saved, but its new category tax mapping does not allow a product-specific override.',
+              )
+            }
+          }
+
+          const assignments = await taxApi.listProductTaxAssignments(selectedBusinessId)
+          const savedProductAssignment = assignments.find(
+            (assignment) => assignment.product_id === savedProduct.id,
+          )
+          const effectiveSavedVersionId = savedProductAssignment?.effective_tax_profile_version_id
+            ?? savedProductAssignment?.tax_profile_version_id
+            ?? ''
+
+          if (currentTaxChoice === NO_TAX_SELECTION) {
+            if (savedProductAssignment?.assignment_id) {
+              await taxApi.unassignProductTax(selectedBusinessId, savedProduct.id)
+            }
+            if (savedProductAssignment?.effective_mapping_rule_id) {
+              if (!savedProductAssignment.effective_rule_set_id) {
+                throw new Error('The matched automatic tax mapping has no rule-set identifier.')
+              }
+              await taxApi.excludeProductFromTaxMappingRuleSet(
+                selectedBusinessId,
+                savedProductAssignment.effective_rule_set_id,
+                savedProduct.id,
+              )
+            }
+          } else if (
+            selectedProfile
+            && selectedProfile.tax_profile_version_id !== effectiveSavedVersionId
+          ) {
+            await taxApi.assignProductTax(selectedBusinessId, {
+              product_id: savedProduct.id,
+              tax_profile_id: selectedProfile.tax_profile_id,
+              tax_profile_version_id: selectedProfile.tax_profile_version_id,
+              assignment_source: 'manual',
+              is_manual_override: true,
+            })
+            if (savedProductAssignment?.effective_mapping_rule_id) {
+              if (!savedProductAssignment.effective_rule_set_id) {
+                throw new Error('The matched automatic tax mapping has no rule-set identifier.')
+              }
+              await taxApi.excludeProductFromTaxMappingRuleSet(
+                selectedBusinessId,
+                savedProductAssignment.effective_rule_set_id,
+                savedProduct.id,
+              )
+            }
+          }
+
+          const refreshedAssignments = await taxApi.listProductTaxAssignments(selectedBusinessId)
+          setProductTaxAssignmentData({
+            businessId: selectedBusinessId,
+            assignments: refreshedAssignments,
+            error: '',
+          })
+        } catch (taxError) {
+          try {
+            const refreshedAssignments = await taxApi.listProductTaxAssignments(selectedBusinessId)
+            setProductTaxAssignmentData({
+              businessId: selectedBusinessId,
+              assignments: refreshedAssignments,
+              error: '',
+            })
+          } catch (refreshError) {
+            setProductTaxAssignmentData({
+              businessId: selectedBusinessId,
+              assignments: [],
+              error: getErrorMessage(refreshError),
+            })
+          }
+          throw new Error(
+            `${bengali
+              ? 'পণ্য সংরক্ষিত হয়েছে, কিন্তু ট্যাক্স অ্যাসাইনমেন্ট আপডেট করা যায়নি:'
+              : 'Product was saved, but its tax assignment could not be applied:'} ${getErrorMessage(taxError)}`,
+          )
+        }
+      }
+
+      setNotice(editingProductId
+        ? (bengali ? 'পণ্য আপডেট করা হয়েছে।' : 'Product updated.')
+        : (bengali ? 'পণ্য যোগ করা হয়েছে।' : 'Product added.'))
       resetForm()
       setRefreshKey((key) => key + 1)
     } catch (requestError) {
@@ -961,7 +1271,38 @@ export default function ProductsManagement({
             </label>
             <label>
               {bengali ? 'ব্র্যান্ড' : 'Brand'}
-              <input maxLength={100} value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
+              <select
+                value={form.brand}
+                onChange={(event) => setForm({ ...form, brand: event.target.value })}
+                disabled={brandsLoading}
+              >
+                <option value="">
+                  {brandsLoading
+                    ? (bengali ? 'লোড হচ্ছে…' : 'Loading brands…')
+                    : (bengali ? 'ব্র্যান্ড নির্বাচন করুন' : 'Select a brand')}
+                </option>
+                {brands.filter((brand) => brand.is_active).map((brand) => (
+                  <option
+                    key={brand.id}
+                    value={brand.brand_name.toLocaleLowerCase() === form.brand.toLocaleLowerCase()
+                      ? form.brand
+                      : brand.brand_name}
+                  >
+                    {brand.brand_name}
+                  </option>
+                ))}
+                {form.brand && !brands.some((brand) => (
+                  brand.is_active
+                  && brand.brand_name.toLocaleLowerCase() === form.brand.toLocaleLowerCase()
+                )) && (
+                  <option value={form.brand}>
+                    {form.brand} ({bengali ? 'বর্তমান' : 'current'})
+                  </option>
+                )}
+              </select>
+              {brandsError && (
+                <small className="products-alert error" role="alert">{brandsError}</small>
+              )}
             </label>
             <label>
               {bengali ? 'মডেল' : 'Model'}
@@ -979,16 +1320,64 @@ export default function ProductsManagement({
               />
             </div>
             <label>
-              {bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'Expected purchase price'}
+              {bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'Expected purchase price (Without tax)'}
               <input type="number" min="0" step="0.01" value={form.purchase_price} onChange={(event) => setForm({ ...form, purchase_price: event.target.value })} />
             </label>
             <label>
-              {bengali ? 'বিক্রয় মূল্য' : 'Selling price'}
+              {bengali ? 'বিক্রয় মূল্য' : 'Selling price (Without tax)'}
               <input type="number" min="0" step="0.01" value={form.selling_price} onChange={(event) => setForm({ ...form, selling_price: event.target.value })} />
             </label>
             <label>
               {bengali ? 'ট্যাক্স হার (%)' : 'Tax rate (%)'}
-              <input type="number" min="0" max="100" step="0.0001" value={form.tax_rate} onChange={(event) => setForm({ ...form, tax_rate: event.target.value })} />
+              <select
+                value={currentTaxChoice}
+                onChange={(event) => setSelectedTaxVersionId(event.target.value)}
+                disabled={
+                  taxAssignmentsLoading
+                  || Boolean(taxAssignmentsError)
+                  || productTaxAssignmentsLoading
+                  || Boolean(productTaxAssignmentsError)
+                }
+              >
+                <option value="" disabled>
+                  {taxAssignmentsLoading
+                    ? (bengali ? 'লোড হচ্ছে…' : 'Loading assigned tax rates…')
+                    : activeBusinessTaxVersions.length > 0
+                      ? (bengali ? 'ট্যাক্সের ধরন কোড : মোট হার' : 'Tax Types Code : Total Rate')
+                      : (bengali ? 'কোনো সক্রিয় নির্ধারিত হার নেই' : 'No active assigned tax rates')}
+                </option>
+                <option className="products-no-tax-option" value={NO_TAX_SELECTION}>
+                  No Tax selected : 0%
+                </option>
+                {activeBusinessTaxVersions.map((assignment) => (
+                  <option key={assignment.tax_profile_version_id} value={assignment.tax_profile_version_id}>
+                    {assignment.tax_type_code} : {Number(assignment.total_rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })}%
+                  </option>
+                ))}
+                {currentTaxChoice !== NO_TAX_SELECTION
+                  && !activeBusinessTaxVersions.some(
+                    (assignment) => assignment.tax_profile_version_id === currentTaxChoice,
+                  )
+                  && (
+                    <option value={currentTaxChoice}>
+                      {currentTaxChoiceLabel}
+                      {' '}({editingProductId
+                        ? (bengali ? 'বর্তমান, নির্ধারিত নয়' : 'current, not assigned')
+                        : (bengali ? 'ডিফল্ট, নির্ধারিত নয়' : 'default, not assigned')})
+                    </option>
+                  )}
+              </select>
+              {taxAssignmentsError || productTaxAssignmentsError ? (
+                <small className="products-alert error" role="alert">
+                  {taxAssignmentsError || productTaxAssignmentsError}
+                </small>
+              ) : !taxAssignmentsLoading && activeBusinessTaxVersions.length === 0 ? (
+                <small>
+                  {bengali
+                    ? 'No Tax নির্বাচন করুন অথবা Tax Configuration > Business Assignments-এ একটি সক্রিয় প্রোফাইল নির্ধারণ করুন।'
+                    : 'Choose No Tax or assign an active profile in Tax Configuration > Business Assignments.'}
+                </small>
+              ) : null}
             </label>
             <label>
               HSN / SAC
@@ -1228,6 +1617,7 @@ export default function ProductsManagement({
                               setProductQrScannerOpen(false)
                               setProductQrError('')
                               setEditingProductId(product.id)
+                                              setSelectedTaxVersionId(null)
                               setForm(toForm(product))
                               setError('')
                               setNotice('')

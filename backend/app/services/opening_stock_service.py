@@ -382,6 +382,83 @@ def update_opening_stock_draft(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to update opening stock draft",
         ) from exc
+
+
+def delete_opening_stock_draft(
+    db: Session,
+    business_id: str,
+    user_id: str,
+    document_id: str,
+    branch_id: str | None = None,
+) -> dict:
+    try:
+        if branch_id is not None:
+            db.execute(
+                text("""
+                    SELECT public.fn_validate_opening_stock_branch(
+                        CAST(:business_id AS UUID),
+                        CAST(:user_id AS UUID),
+                        CAST(:branch_id AS UUID),
+                        CAST(:document_id AS UUID)
+                    )
+                """),
+                {
+                    "business_id": business_id,
+                    "user_id": user_id,
+                    "branch_id": branch_id,
+                    "document_id": document_id,
+                },
+            )
+
+        db.execute(
+            text("""
+                SELECT public.fn_delete_opening_stock_draft(
+                    CAST(:business_id AS UUID),
+                    CAST(:user_id AS UUID),
+                    CAST(:document_id AS UUID)
+                )
+            """),
+            {
+                "business_id": business_id,
+                "user_id": user_id,
+                "document_id": document_id,
+            },
+        )
+
+        db.commit()
+        return {
+            "message": "Opening stock draft deleted successfully",
+            "document_id": document_id,
+            "opening_status": "deleted",
+        }
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+        original_error = exc.orig
+        sqlstate = (
+            getattr(getattr(original_error, "diag", None), "sqlstate", None)
+            or getattr(original_error, "sqlstate", None)
+        )
+
+        if sqlstate == "P0001":
+            message = str(original_error)
+            if "branch" in message.lower() or "access to this business" in message.lower():
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You do not have access to this opening stock document.",
+                ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            ) from exc
+
+        logger.exception("Failed to delete opening stock draft")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to delete opening stock draft",
+        ) from exc
+
+
 def list_opening_stock_drafts(
     db: Session,
     business_id: str,

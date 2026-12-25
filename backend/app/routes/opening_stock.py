@@ -19,6 +19,7 @@ from app.schemas.opening_stock import (
 from app.services.opening_stock_service import (
     create_opening_stock_draft,
     update_opening_stock_draft,
+    delete_opening_stock_draft,
     post_opening_stock,
     list_opening_stock_drafts,
     list_eligible_opening_stock_products,
@@ -94,6 +95,25 @@ def update_draft(
         document_id=str(document_id),
         payload=payload,
     )
+
+
+@router.delete("/{document_id}/draft")
+def delete_draft(
+    document_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("stock.manage")),
+    branch_id: UUID | None = None,
+):
+    return delete_opening_stock_draft(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+        document_id=str(document_id),
+        branch_id=str(branch_id) if branch_id else None,
+    )
+
+
 @router.get(
     "/drafts",
     response_model=OpeningStockDraftListResponse,

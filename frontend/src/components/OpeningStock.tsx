@@ -87,9 +87,11 @@ export default function OpeningStock({
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [draft, setDraft] = useState<OpeningStockResponse | null>(null)
+  const [duplicateDraftsToOpen, setDuplicateDraftsToOpen] = useState<OpeningStockDraft[] | null>(null)
   const [editSnapshot, setEditSnapshot] = useState<OpeningStockFormSnapshot | null>(null)
   const [savedDrafts, setSavedDrafts] = useState<OpeningStockDraft[]>([])
   const [loadingDrafts, setLoadingDrafts] = useState(false)
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [nextRowId, setNextRowId] = useState(2)
@@ -171,6 +173,24 @@ export default function OpeningStock({
   }, 0), [rows])
 
   const selectedProductIds = rows.map((row) => row.product_id).filter(Boolean)
+  const conflictingDrafts = savedDrafts.filter((savedDraft) => (
+    savedDraft.warehouse_id === warehouseId
+    && savedDraft.document_id !== draft?.document_id
+    && savedDraft.items.some((item) => selectedProductIds.includes(item.product_id))
+  ))
+  const productsInOtherDrafts = new Set(
+    savedDrafts
+      .filter((savedDraft) => (
+        savedDraft.warehouse_id === warehouseId
+        && savedDraft.document_id !== draft?.document_id
+      ))
+      .flatMap((savedDraft) => savedDraft.items.map((item) => item.product_id)),
+  )
+  const hasUnselectedAvailableProduct = products.some((product) => (
+    !selectedProductIds.includes(product.id)
+    && !productsInOtherDrafts.has(product.id)
+  ))
+
   async function refreshSavedDrafts() {
     try {
       const response = await openingStockApi.getDrafts(branchId)
@@ -266,6 +286,7 @@ export default function OpeningStock({
   }
 
   function handleOpenSavedDraft(savedDraft: OpeningStockDraft) {
+    setDuplicateDraftsToOpen(null)
     setError('')
     setSuccess('')
     setEditSnapshot(null)
@@ -296,6 +317,11 @@ export default function OpeningStock({
   async function handleCreateDraft() {
     setError('')
     setSuccess('')
+
+    if (conflictingDrafts.length > 0) {
+      setDuplicateDraftsToOpen(conflictingDrafts)
+      return
+    }
 
     if (!validateRows()) return
 
@@ -383,6 +409,35 @@ export default function OpeningStock({
     }
   }
 
+  async function handleDeleteSavedDraft(savedDraft: OpeningStockDraft) {
+    const confirmed = window.confirm(bengali
+      ? `${savedDraft.opening_number} খসড়াটি মুছে ফেলবেন?`
+      : `Delete opening stock draft ${savedDraft.opening_number}?`)
+    if (!confirmed) return
+
+    setError('')
+    setSuccess('')
+    setDeletingDraftId(savedDraft.document_id)
+    try {
+      await openingStockApi.deleteDraft(savedDraft.document_id, branchId)
+      if (draft?.document_id === savedDraft.document_id) {
+        setDraft(null)
+        setEditing(false)
+        setEditSnapshot(null)
+        setOpeningDate(localDateValue())
+        setNotes('')
+        setRows([{ rowId: 1, product_id: '', quantity: '', unit_cost: '0' }])
+        setNextRowId(2)
+      }
+      await refreshSavedDrafts()
+      setSuccess(bengali ? 'খসড়াটি মুছে ফেলা হয়েছে।' : 'Opening stock draft deleted.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setDeletingDraftId(null)
+    }
+  }
+
   function cancelDraftEdit() {
     if (editSnapshot) {
       setWarehouseId(editSnapshot.warehouseId)
@@ -410,7 +465,10 @@ export default function OpeningStock({
   }
 
   const selectedWarehouse = warehouses.find((warehouse) => warehouse.id === warehouseId)
-  const busy = saving || posting || updating
+  const busy = saving || posting || updating || deletingDraftId !== null
+  const noEligibleProducts = !loadingProducts
+    && warehouses.length > 0
+    && products.length === 0
 
   if (loading) {
     return (
@@ -427,7 +485,7 @@ export default function OpeningStock({
         <button className="opening-stock-back" onClick={onCancel} disabled={busy}>
           <ArrowLeft size={17} /> {bengali ? 'ইনভেন্টরিতে ফিরুন' : 'Back to Inventory'}
         </button>
-        <div>
+        {!noEligibleProducts && <div>
           <div className="opening-stock-eyebrow">{bengali ? 'ইনভেন্টরি ব্যবস্থাপনা' : 'INVENTORY MANAGEMENT'}</div>
           <h2><PackagePlus size={23} /> {bengali ? 'প্রাথমিক স্টক যোগ করুন' : 'Add Opening Stock'}</h2>
           <p>
@@ -435,53 +493,89 @@ export default function OpeningStock({
               ? 'শাখার গুদাম নির্বাচন করে পণ্যের প্রারম্ভিক পরিমাণ ও ক্রয়মূল্য দিন।'
               : 'Choose a warehouse and enter the starting quantity and cost for each product.'}
           </p>
-          <p className="opening-stock-note">
-            {bengali
-              ? 'গুদামে পণ্যের প্রথম স্টক মুভমেন্টের আগে শুধু প্রাথমিক স্টক যোগ করা যায়।'
-              : 'Opening stock is only available before a product has its first stock movement in the selected warehouse.'}
-          </p>
-        </div>
+        </div>}
       </div>
 
       {error && <div className="opening-stock-alert error" role="alert">{error}</div>}
       {success && <div className="opening-stock-alert success" role="status"><CheckCircle2 size={17} /> {success}</div>}
+      {!noEligibleProducts && (
         <div className="opening-stock-card opening-stock-saved-drafts">
         <div className="opening-stock-card-title">
             <div>
             <h3>{bengali ? 'সংরক্ষিত খসড়া' : 'Saved Opening Stock Drafts'}</h3>
-            <span>{bengali ? 'আগের খসড়া খুলে সম্পাদনা বা পোস্ট করুন।' : 'Open a saved draft to edit or post it.'}</span>
+            {savedDrafts.length > 0 && (
+              <span>{bengali ? 'খসড়া সম্পাদনা বা পোস্ট করতে খুলুন।' : 'Open a draft to edit or post it.'}</span>
+            )}
             </div>
-            <span>{savedDrafts.length} {bengali ? 'টি খসড়া' : 'draft(s)'}</span>
+            {savedDrafts.length > 0 && (
+              <span className="opening-stock-draft-count">
+                {savedDrafts.length} {bengali ? 'টি খসড়া' : 'draft(s)'}
+              </span>
+            )}
         </div>
 
         {loadingDrafts ? (
             <p>{bengali ? 'খসড়া লোড হচ্ছে…' : 'Loading saved drafts…'}</p>
         ) : savedDrafts.length === 0 ? (
-            <p>{bengali ? 'কোনো সংরক্ষিত খসড়া নেই।' : 'No saved opening stock drafts found.'}</p>
+            <p>{bengali ? 'কোনো সংরক্ষিত খসড়া নেই।' : 'No saved drafts.'}</p>
         ) : (
             <div className="opening-stock-draft-list">
             {savedDrafts.map((item) => (
                 <div className="opening-stock-draft-list-item" key={item.document_id}>
                 <div>
                     <strong>{item.opening_number}</strong>
-                    <span>{item.opening_date}</span>
-                      <small>
-                      {item.items.length} {bengali ? 'টি পণ্য' : 'product(s)'} · {item.notes || (bengali ? 'কোনো নোট নেই' : 'No notes')}
-                      </small>
+                    <span className="opening-stock-draft-date">{item.opening_date}</span>
+                    <div className="opening-stock-draft-summary">
+                      {item.items.slice(0, 2).map((draftItem) => (
+                        <div className="opening-stock-draft-product-line" key={draftItem.product_id}>
+                          <span className="opening-stock-draft-product-name">
+                            {draftItem.product_name ?? draftItem.product_id}
+                            {draftItem.sku ? ` (${draftItem.sku})` : ''}
+                          </span>
+                          <span className="opening-stock-draft-product-details">
+                            {Number(draftItem.quantity).toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                            {' '}{draftItem.unit_symbol ?? draftItem.unit_name ?? ''}
+                            {' · '}{formatCurrency(Number(draftItem.quantity) * Number(draftItem.unit_cost))}
+                          </span>
+                        </div>
+                      ))}
+                      {item.items.length > 2 && (
+                        <div className="opening-stock-draft-more">
+                          +{item.items.length - 2} {bengali ? 'টি পণ্য' : 'more'}
+                        </div>
+                      )}
+                    </div>
+                    {item.notes && <small className="opening-stock-draft-notes">{item.notes}</small>}
                 </div>
 
-                <button
-                    className="opening-stock-cancel"
-                    onClick={() => handleOpenSavedDraft(item)}
-                    disabled={busy}
-                >
-                      {bengali ? 'খসড়া খুলুন' : 'Open Draft'}
-                </button>
+                <div className="opening-stock-draft-list-actions">
+                  <button
+                      className="opening-stock-open-draft"
+                      onClick={() => handleOpenSavedDraft(item)}
+                      disabled={busy}
+                  >
+                    {bengali ? 'খসড়া খুলুন' : 'Open Draft'}
+                  </button>
+                  <button
+                      className="opening-stock-delete-draft"
+                      onClick={() => void handleDeleteSavedDraft(item)}
+                      disabled={busy}
+                      aria-label={bengali
+                        ? `${item.opening_number} খসড়া মুছুন`
+                        : `Delete ${item.opening_number}`}
+                  >
+                    {deletingDraftId === item.document_id
+                      ? <LoaderCircle className="opening-stock-spin" size={16} />
+                      : <Trash2 size={16} />}
+                    {bengali ? 'মুছুন' : 'Delete'}
+                  </button>
+                </div>
                 </div>
             ))}
             </div>
         )}
         </div>
+      )}
 
       {loadingProducts ? (
         <div className="opening-stock-loading">
@@ -493,11 +587,12 @@ export default function OpeningStock({
           {warehouses.length === 0
             ? (bengali ? 'এই শাখায় কোনো সক্রিয় গুদাম নেই।' : 'No active warehouse is available for this branch.')
             : (bengali
-              ? 'এই গুদামে কোনো যোগ্য পণ্য নেই। পণ্যের প্রথম স্টক মুভমেন্টের আগে শুধু প্রাথমিক স্টক যোগ করা যায়।'
-              : "No eligible products are available for this warehouse. Opening stock can only be added before a product's first stock movement.")}
+              ? 'এই গুদামে কোনো যোগ্য পণ্য নেই। যেসব পণ্যের স্টক মুভমেন্ট হয়নি, শুধু সেগুলোতেই প্রাথমিক স্টক যোগ করা যায়।'
+              : 'No eligible products. Opening stock is only available for products with no stock movement in this warehouse.')}
         </div>
       ) : (
         <>
+          <div className="opening-stock-form-grid">
           <div className="opening-stock-card">
             <div className="opening-stock-card-title">
               <h3>{bengali ? 'নথির তথ্য' : 'Document Information'}</h3>
@@ -546,15 +641,18 @@ export default function OpeningStock({
                 <h3>{bengali ? 'পণ্যের তালিকা' : 'Product Items'}</h3>
                 <span>{bengali ? 'প্রতিটি পণ্যের প্রারম্ভিক পরিমাণ ও একক ক্রয়মূল্য দিন।' : 'Enter an opening quantity and unit purchase cost for each product.'}</span>
               </div>
-              {(!draft || editing) && (
+              {(!draft || editing)
+                && rows.length < 500
+                && hasUnselectedAvailableProduct
+                && (
                 <button className="opening-stock-add" onClick={addRow} disabled={rows.length >= 500 || busy}>
                   <Plus size={16} /> {bengali ? 'পণ্য যোগ করুন' : 'Add Product'}
                 </button>
-              )}
+                )}
             </div>
 
             <div className="opening-stock-table-wrap">
-              <table className="opening-stock-table">
+              <table className={`opening-stock-table${draft && !editing ? ' opening-stock-table-readonly' : ''}`}>
                 <thead>
                   <tr>
                     <th>{bengali ? 'পণ্য' : 'Product'}</th>
@@ -578,15 +676,22 @@ export default function OpeningStock({
                             onChange={(event) => updateRow(row.rowId, 'product_id', event.target.value)}
                           >
                             <option value="">Select product</option>
-                            {products.map((item) => (
+                            {products
+                              .filter((item) => (
+                                item.id === row.product_id
+                                || (
+                                  !selectedProductIds.includes(item.id)
+                                  && !productsInOtherDrafts.has(item.id)
+                                )
+                              ))
+                              .map((item) => (
                               <option
                                 key={item.id}
                                 value={item.id}
-                                disabled={item.id !== row.product_id && selectedProductIds.includes(item.id)}
                               >
                                 {item.product_name}{item.sku ? ` (${item.sku})` : ''}
                               </option>
-                            ))}
+                              ))}
                           </select>
                           {product && (
                             <small>
@@ -638,81 +743,134 @@ export default function OpeningStock({
               <span>{bengali ? 'মোট প্রাথমিক স্টক মূল্য' : 'Total Opening Stock Value'}</span>
               <strong>{formatCurrency(totalValue)}</strong>
             </div>
-          </div>
-
-          {draft && (
-            <div className="opening-stock-draft">
-              <div>
-                <span>{bengali ? 'নথি নম্বর' : 'Document ID'}</span>
-                <strong>{draft.document_id}</strong>
-                <span>{bengali ? 'অবস্থা' : 'Status'}: <b>{draft.opening_status === 'posted' ? (bengali ? 'পোস্ট হয়েছে' : 'POSTED') : (bengali ? 'খসড়া' : 'DRAFT')}</b></span>
-              </div>
-              {draft.opening_status === 'draft' ? (
+            {draft && (
+              draft.opening_status === 'draft' ? (
                 <div className="opening-stock-draft-actions">
-                    {editing ? (
+                  {editing ? (
                     <>
-                        <button
+                      <button
                         className="opening-stock-cancel"
                         onClick={cancelDraftEdit}
                         disabled={busy}
-                        >
+                      >
                         {bengali ? 'সম্পাদনা বাতিল' : 'Cancel Edit'}
-                        </button>
-
-                        <button
+                      </button>
+                      <button
                         className="opening-stock-save"
                         onClick={handleUpdateDraft}
                         disabled={busy}
-                        >
+                      >
                         {updating
-                            ? <LoaderCircle className="opening-stock-spin" size={17} />
-                            : <CheckCircle2 size={17} />}
-                        {updating ? (bengali ? 'আপডেট হচ্ছে…' : 'Updating…') : (bengali ? 'পরিবর্তন সংরক্ষণ' : 'Save Changes')}
-                        </button>
+                          ? <LoaderCircle className="opening-stock-spin" size={17} />
+                          : <CheckCircle2 size={17} />}
+                        {updating
+                          ? (bengali ? 'আপডেট হচ্ছে…' : 'Updating…')
+                          : (bengali ? 'পরিবর্তন সংরক্ষণ' : 'Save Changes')}
+                      </button>
                     </>
-                    ) : (
+                  ) : (
                     <>
-                        <button
+                      <button
                         className="opening-stock-cancel"
                         onClick={beginDraftEdit}
                         disabled={busy}
-                        >
+                      >
                         {bengali ? 'খসড়া সম্পাদনা' : 'Edit Draft'}
-                        </button>
-
-                        <button
+                      </button>
+                      <button
                         className="opening-stock-post"
                         onClick={handlePostStock}
                         disabled={posting}
-                        >
+                      >
                         {posting
-                            ? <LoaderCircle className="opening-stock-spin" size={17} />
-                            : <CheckCircle2 size={17} />}
-                        {posting ? (bengali ? 'পোস্ট হচ্ছে…' : 'Posting…') : (bengali ? 'প্রাথমিক স্টক পোস্ট করুন' : 'Post Opening Stock')}
-                        </button>
+                          ? <LoaderCircle className="opening-stock-spin" size={17} />
+                          : <CheckCircle2 size={17} />}
+                        {posting
+                          ? (bengali ? 'পোস্ট হচ্ছে…' : 'Posting…')
+                          : (bengali ? 'প্রাথমিক স্টক পোস্ট করুন' : 'Post Opening Stock')}
+                      </button>
                     </>
-                    )}
+                  )}
                 </div>
-                ) : (
-                <button className="opening-stock-post" onClick={onCompleted}>
+              ) : (
+                <div className="opening-stock-draft-actions">
+                  <button className="opening-stock-post" onClick={onCompleted}>
                     <CheckCircle2 size={17} /> {bengali ? 'সম্পন্ন' : 'Done'}
+                  </button>
+                </div>
+              )
+            )}
+            {!draft && (
+              <div className="opening-stock-actions">
+                <button className="opening-stock-cancel" onClick={onCancel} disabled={busy}>
+                  {bengali ? 'বাতিল' : 'Cancel'}
                 </button>
-                )}
-            </div>
-          )}
-
-          {!draft && (
-            <div className="opening-stock-actions">
-              <button className="opening-stock-cancel" onClick={onCancel} disabled={busy}>{bengali ? 'বাতিল' : 'Cancel'}</button>
-              <button className="opening-stock-save" onClick={handleCreateDraft} disabled={busy}>
-                {saving ? <LoaderCircle className="opening-stock-spin" size={17} /> : <PackagePlus size={17} />}
-                {saving ? (bengali ? 'খসড়া সংরক্ষণ হচ্ছে…' : 'Saving draft…') : (bengali ? 'খসড়া সংরক্ষণ করুন' : 'Save Opening Stock Draft')}
-              </button>
-            </div>
-          )}
+                <button className="opening-stock-save" onClick={handleCreateDraft} disabled={busy}>
+                  {saving
+                    ? <LoaderCircle className="opening-stock-spin" size={17} />
+                    : <PackagePlus size={17} />}
+                  {saving
+                    ? (bengali ? 'খসড়া সংরক্ষণ হচ্ছে…' : 'Saving draft…')
+                    : (bengali ? 'খসড়া সংরক্ষণ করুন' : 'Save Opening Stock Draft')}
+                </button>
+              </div>
+            )}
+          </div>
+          </div>
         </>
       )}
 
+      {duplicateDraftsToOpen && (
+        <div
+          className="opening-stock-dialog-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDuplicateDraftsToOpen(null)
+          }}
+        >
+          <div
+            className="opening-stock-duplicate-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="opening-stock-duplicate-title"
+            aria-describedby="opening-stock-duplicate-description"
+          >
+            <h3 id="opening-stock-duplicate-title">
+              {bengali ? 'পণ্যটি অন্য খসড়ায় আছে' : 'Product already in a draft'}
+            </h3>
+            <p id="opening-stock-duplicate-description">
+              {bengali
+                ? 'এই গুদামের একটি খসড়ায় নির্বাচিত পণ্য আছে। নতুন খসড়া না করে সেটি খুলুন।'
+                : 'A selected product is already in another draft for this warehouse. Open that draft instead of creating a duplicate.'}
+            </p>
+            <div className="opening-stock-duplicate-list">
+              {duplicateDraftsToOpen.map((savedDraft) => (
+                <button
+                  type="button"
+                  className="opening-stock-duplicate-option"
+                  key={savedDraft.document_id}
+                  onClick={() => handleOpenSavedDraft(savedDraft)}
+                >
+                  <span>
+                    <strong>{savedDraft.opening_number}</strong>
+                    <small>{savedDraft.opening_date}</small>
+                  </span>
+                  <span>{bengali ? 'খসড়া খুলুন' : 'Open Draft'}</span>
+                </button>
+              ))}
+            </div>
+            <div className="opening-stock-dialog-actions">
+              <button
+                type="button"
+                className="opening-stock-cancel"
+                autoFocus
+                onClick={() => setDuplicateDraftsToOpen(null)}
+              >
+                {bengali ? 'বাতিল' : 'Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
