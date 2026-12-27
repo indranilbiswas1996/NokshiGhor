@@ -2,7 +2,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -17,6 +17,7 @@ from app.services.sales_service import (
     get_sales_list,
     get_sales_products,
     get_sales_customers,
+    get_previous_sale_customer_name,
     get_sales_warehouses,
     get_sales_payment_methods,
     checkout_sale,
@@ -104,6 +105,21 @@ def list_sales_customers(
         db=db,
         business_id=current_business["id"],
         user_id=current_user["id"],
+    )
+
+
+@router.get("/reference/customer-name")
+def lookup_previous_sale_customer_name(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("sales.view")),
+    phone: str = Query(..., pattern=r"^[6-9][0-9]{9}$"),
+):
+    return get_previous_sale_customer_name(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+        phone=phone,
     )
 
 

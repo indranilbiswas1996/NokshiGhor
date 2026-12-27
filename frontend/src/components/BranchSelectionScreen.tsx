@@ -1,4 +1,5 @@
 import { ArrowLeft, Building2, LoaderCircle } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import type { Branch } from '../api/branch'
 import './BranchSelectionScreen.css'
 
@@ -7,6 +8,7 @@ interface BranchSelectionScreenProps {
   branches: Branch[]
   loading: boolean
   error: string
+  themeColor: string
   onSelect: (branchId: string) => void
   onBack: () => void
 }
@@ -16,11 +18,15 @@ export default function BranchSelectionScreen({
   branches,
   loading,
   error,
+  themeColor,
   onSelect,
   onBack,
 }: BranchSelectionScreenProps) {
   return (
-    <main className="branch-selection-page">
+    <main
+      className="branch-selection-page"
+      style={{ '--branch-theme': themeColor } as CSSProperties}
+    >
       <section className="branch-selection-panel">
         <div className="branch-selection-brand">
           <span><Building2 size={21} /></span>

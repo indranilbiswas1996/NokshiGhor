@@ -12,6 +12,7 @@ interface InventoryManagementProps {
 }
 
 type StatusFilter = 'all' | InventoryStatus
+type TaxTreatmentFilter = 'all' | 'recoverable' | 'nonrecoverable'
 
 const emptySummary: InventorySummary = {
   tracked_product_count: 0,
@@ -20,6 +21,18 @@ const emptySummary: InventorySummary = {
   low_stock_count: 0,
   out_of_stock_count: 0,
   estimated_purchase_value: 0,
+}
+
+function quantityForTaxFilter(item: InventoryItem, filter: TaxTreatmentFilter): number {
+  if (filter === 'recoverable') return item.input_tax_recoverable_quantity
+  if (filter === 'nonrecoverable') return item.input_tax_non_recoverable_quantity
+  return item.available_quantity
+}
+
+function valueForTaxFilter(item: InventoryItem, filter: TaxTreatmentFilter): number {
+  if (filter === 'recoverable') return item.input_tax_recoverable_value
+  if (filter === 'nonrecoverable') return item.input_tax_non_recoverable_value
+  return item.estimated_purchase_value
 }
 
 function getErrorMessage(error: unknown): string {
@@ -54,6 +67,7 @@ export default function InventoryManagement({
   const [error, setError] = useState('')
   const [searchText, setSearchText] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [taxTreatmentFilter, setTaxTreatmentFilter] = useState<TaxTreatmentFilter>('all')
   const [showOpeningStock, setShowOpeningStock] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -92,8 +106,12 @@ export default function InventoryManagement({
       ].some((value) => value.toLowerCase().includes(query))
       return matchesSearch
         && (statusFilter === 'all' || item.stock_status === statusFilter)
+        && (
+          taxTreatmentFilter === 'all'
+          || quantityForTaxFilter(item, taxTreatmentFilter) > 0
+        )
     })
-  }, [items, searchText, statusFilter])
+  }, [items, searchText, statusFilter, taxTreatmentFilter])
   const statusLabel = (status: InventoryStatus) => {
     if (bengali) {
       if (status === 'in_stock') return 'পর্যাপ্ত'
@@ -145,8 +163,8 @@ export default function InventoryManagement({
 
       <div className="inventory-note">
         {bengali
-          ? 'স্টক পরিমাণ ক্রয়, বিক্রয়, রিটার্ন ও প্রাথমিক স্টকের লেজার থেকে গণনা করা হয়।'
-          : 'Balances are calculated from posted purchases, sales, returns, and opening stock.'}
+          ? 'স্টকের ফিল্টার নির্বাচিত কর-অবস্থার অবশিষ্ট ক্রয় স্টক ও তার মূল্য দেখায়। পুরোনো ক্রয় ও অন্য স্টকের কর-অবস্থা জানা না থাকলে “সব স্টক”-এ থাকে; উপরের সারাংশ সব স্টকের।'
+          : 'The tax filter shows remaining purchase stock and value for the selected treatment. Older purchases and other stock without a saved treatment remain in All; summary cards always show all stock.'}
       </div>
 
       {error && <div className="inventory-alert" role="alert">{error}</div>}
@@ -180,8 +198,8 @@ export default function InventoryManagement({
             <h2>{bengali ? 'স্টক তালিকা' : 'Stock Overview'}</h2>
             <p>
               {bengali
-                ? `${summary.inventory_row_count.toLocaleString('en-IN')}টি পণ্য-শাখা রেকর্ড`
-                : `${summary.inventory_row_count.toLocaleString('en-IN')} product-branch records`}
+                  ? `${visibleItems.length.toLocaleString('en-IN')}টি পণ্য-শাখা রেকর্ড দেখানো হচ্ছে`
+                  : `${visibleItems.length.toLocaleString('en-IN')} product-branch records shown`}
             </p>
           </div>
           <div className="inventory-filters">
@@ -203,6 +221,20 @@ export default function InventoryManagement({
               <option value="in_stock">{bengali ? 'পর্যাপ্ত' : 'In stock'}</option>
               <option value="low_stock">{bengali ? 'কম স্টক' : 'Low stock'}</option>
               <option value="out_of_stock">{bengali ? 'স্টক শেষ' : 'Out of stock'}</option>
+            </select>
+            <select
+              aria-label={bengali ? 'ইনপুট কর অনুযায়ী স্টক ফিল্টার' : 'Filter stock by input tax treatment'}
+              value={taxTreatmentFilter}
+              onChange={(event) => {
+                const value = event.target.value
+                if (value === 'all' || value === 'recoverable' || value === 'nonrecoverable') {
+                  setTaxTreatmentFilter(value)
+                }
+              }}
+            >
+              <option value="all">{bengali ? 'সব স্টক' : 'All'}</option>
+              <option value="recoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য' : 'Input tax recoverable'}</option>
+              <option value="nonrecoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য নয়' : 'Input tax non-recoverable'}</option>
             </select>
           </div>
         </div>
@@ -226,7 +258,7 @@ export default function InventoryManagement({
                   <th>{bengali ? 'শাখা' : 'Branch'}</th>
                   <th>{bengali ? 'বর্তমান স্টক' : 'Available'}</th>
                   <th>{bengali ? 'ন্যূনতম স্টক' : 'Minimum'}</th>
-                  <th>{bengali ? 'অবস্থা' : 'Status'}</th>
+                  <th>{bengali ? 'সামগ্রিক অবস্থা' : 'Overall status'}</th>
                   <th>{bengali ? 'আনুমানিক মূল্য' : 'Est. value'}</th>
                 </tr>
               </thead>
@@ -243,14 +275,20 @@ export default function InventoryManagement({
                       </span>
                     </td>
                     <td>{item.branch_name}</td>
-                    <td className="inventory-quantity">{formatQuantity(item.available_quantity, item.unit_symbol, item.decimal_places)}</td>
+                    <td className="inventory-quantity">
+                      {formatQuantity(
+                        quantityForTaxFilter(item, taxTreatmentFilter),
+                        item.unit_symbol,
+                        item.decimal_places,
+                      )}
+                    </td>
                     <td>{formatQuantity(item.min_stock_level, item.unit_symbol, item.decimal_places)}</td>
                     <td>
                       <span className={`inventory-status ${item.stock_status}`}>
                         {statusLabel(item.stock_status)}
                       </span>
                     </td>
-                    <td>{formatCurrency(item.estimated_purchase_value)}</td>
+                    <td>{formatCurrency(valueForTaxFilter(item, taxTreatmentFilter))}</td>
                   </tr>
                 ))}
               </tbody>

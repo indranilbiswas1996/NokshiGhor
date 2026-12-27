@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { ArrowLeft, FilePlus2, Plus, Printer, Save, ShoppingCart, Trash2 } from 'lucide-react'
+import { ArrowLeft, FilePlus2, Plus, Printer, Save, ShoppingCart, Trash2, X } from 'lucide-react'
 import {
   purchasesApi,
   type Purchase,
@@ -8,10 +8,12 @@ import {
   type PurchaseProduct,
   type PurchaseReferences,
 } from '../api/purchases'
+import { taxApi } from '../api/tax'
 import './PurchaseManagement.css'
 
 interface PurchaseManagementProps {
   branchId: string | null
+  businessId: string | null
   bengali: boolean
   canManage: boolean
 }
@@ -35,18 +37,6 @@ interface PurchaseForm {
   other_charges: string
   notes: string
   items: PurchaseLine[]
-}
-
-interface SupplierForm {
-  supplier_name: string
-  phone: string
-  gstin: string
-}
-
-const blankSupplier: SupplierForm = {
-  supplier_name: '',
-  phone: '',
-  gstin: '',
 }
 
 function localDate(): string {
@@ -125,6 +115,7 @@ function toPurchaseInput(
 
 export default function PurchaseManagement({
   branchId,
+  businessId,
   bengali,
   canManage,
 }: PurchaseManagementProps) {
@@ -140,19 +131,17 @@ export default function PurchaseManagement({
   const [form, setForm] = useState<PurchaseForm>(() => blankForm())
   const [currentPurchaseId, setCurrentPurchaseId] = useState<string | null>(null)
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null)
+  const [purchaseItemsForMore, setPurchaseItemsForMore] = useState<Purchase | null>(null)
   const [view, setView] = useState<'list' | 'form' | 'details'>('list')
-  const [supplierForm, setSupplierForm] = useState<SupplierForm>(blankSupplier)
-  const [showSupplierForm, setShowSupplierForm] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [loading, setLoading] = useState(true)
   const [referencesRetryKey, setReferencesRetryKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const [posting, setPosting] = useState(false)
-  const [supplierSaving, setSupplierSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
-  const referenceRequestKey = `${branchId ?? 'all'}:${canManage}:${referencesRetryKey}`
+  const referenceRequestKey = `${businessId ?? 'none'}:${branchId ?? 'all'}:${canManage}:${referencesRetryKey}`
   const references = referenceResult?.key === referenceRequestKey
     ? referenceResult.data
     : null
@@ -170,9 +159,23 @@ export default function PurchaseManagement({
       }
 
       try {
-        const result = await purchasesApi.getReferences(branchId)
+        const [result, taxAssignments] = await Promise.all([
+          purchasesApi.getReferences(branchId),
+          taxApi.listProductTaxAssignments(businessId),
+        ])
         if (active) {
-          setReferenceResult({ key: referenceRequestKey, data: result })
+          const effectiveTaxRates = new Map(taxAssignments.map((assignment) => [
+            assignment.product_id,
+            assignment.effective_total_rate ?? assignment.total_rate,
+          ]))
+          const referencesWithEffectiveTax = {
+            ...result,
+            products: result.products.map((product) => ({
+              ...product,
+              tax_rate: effectiveTaxRates.get(product.id) ?? product.tax_rate,
+            })),
+          }
+          setReferenceResult({ key: referenceRequestKey, data: referencesWithEffectiveTax })
           setForm((current) => ({
             ...current,
             warehouse_id: current.warehouse_id || result.warehouses[0]?.id || '',
@@ -192,7 +195,7 @@ export default function PurchaseManagement({
     return () => {
       active = false
     }
-  }, [branchId, canManage, referenceRequestKey])
+  }, [branchId, businessId, canManage, referenceRequestKey])
 
   useEffect(() => {
     let active = true
@@ -265,7 +268,6 @@ export default function PurchaseManagement({
     setCurrentPurchaseId(null)
     setSelectedPurchase(null)
     setForm(blankForm(references ?? undefined))
-    setShowSupplierForm(false)
     setError('')
     setNotice('')
     setView('form')
@@ -322,15 +324,14 @@ export default function PurchaseManagement({
     })
   }
 
-  async function saveDraft(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function validateDraft(): boolean {
     setError('')
     setNotice('')
     if (!form.supplier_id || !form.warehouse_id || form.items.length === 0) {
       setError(bengali
         ? 'সরবরাহকারী, গুদাম এবং অন্তত একটি পণ্য নির্বাচন করুন।'
         : 'Select a supplier, warehouse and at least one product.')
-      return
+      return false
     }
     if (form.items.some((item) => (
       !item.product_id
@@ -343,9 +344,13 @@ export default function PurchaseManagement({
       setError(bengali
         ? 'পণ্যের পরিমাণ, মূল্য বা ছাড় যাচাই করুন।'
         : 'Check each item quantity, cost and discount.')
-      return
+      return false
     }
+    return true
+  }
 
+  async function persistDraft(): Promise<string | null> {
+    if (!validateDraft()) return null
     setSaving(true)
     try {
       const payload = toPurchaseInput(form, branchId)
@@ -355,20 +360,28 @@ export default function PurchaseManagement({
       setCurrentPurchaseId(response.purchase_id)
       setNotice(response.message)
       setRefreshKey((key) => key + 1)
+      return response.purchase_id
     } catch (requestError: unknown) {
       setError(getErrorMessage(requestError))
+      return null
     } finally {
       setSaving(false)
     }
   }
 
+  async function saveDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await persistDraft()
+  }
+
   async function postDraft() {
-    if (!currentPurchaseId) return
-    setPosting(true)
     setError('')
     setNotice('')
+    const purchaseId = currentPurchaseId ?? await persistDraft()
+    if (!purchaseId) return
+    setPosting(true)
     try {
-      const response = await purchasesApi.postPurchase(currentPurchaseId, branchId)
+      const response = await purchasesApi.postPurchase(purchaseId, branchId)
       setNotice(response.message)
       setCurrentPurchaseId(null)
       setSelectedPurchase(null)
@@ -378,38 +391,6 @@ export default function PurchaseManagement({
       setError(getErrorMessage(requestError))
     } finally {
       setPosting(false)
-    }
-  }
-
-  async function createSupplier() {
-    setSupplierSaving(true)
-    setError('')
-    try {
-      const supplier = await purchasesApi.createSupplier({
-        supplier_name: supplierForm.supplier_name.trim(),
-        phone: supplierForm.phone.trim() || null,
-        gstin: supplierForm.gstin.trim() || null,
-      })
-      setReferenceResult((current) => {
-        if (current?.key !== referenceRequestKey) return current
-        return {
-          ...current,
-          data: {
-            ...current.data,
-            suppliers: [...current.data.suppliers, supplier].sort(
-              (left, right) => left.supplier_name.localeCompare(right.supplier_name),
-            ),
-          },
-        }
-      })
-      setForm((current) => ({ ...current, supplier_id: supplier.id }))
-      setSupplierForm(blankSupplier)
-      setShowSupplierForm(false)
-      setNotice(bengali ? 'সরবরাহকারী যোগ করা হয়েছে।' : 'Supplier added.')
-    } catch (requestError: unknown) {
-      setError(getErrorMessage(requestError))
-    } finally {
-      setSupplierSaving(false)
     }
   }
 
@@ -430,6 +411,13 @@ export default function PurchaseManagement({
   }
 
   const label = (english: string, bangla: string) => bengali ? bangla : english
+  const taxRecoveryStatus = selectedPurchase?.input_tax_recoverable_snapshot === true
+    ? label('Yes — tax excluded from inventory cost', 'হ্যাঁ — মজুত খরচ থেকে কর বাদ')
+    : selectedPurchase?.input_tax_recoverable_snapshot === false
+      ? label('No — tax included in inventory cost', 'না — মজুত খরচে কর অন্তর্ভুক্ত')
+      : selectedPurchase?.purchase_status === 'draft'
+        ? label('Captured when posted', 'পোস্ট করার সময় সংরক্ষিত হবে')
+        : label('Not recorded for this purchase', 'এই ক্রয়ের তথ্য সংরক্ষিত নেই')
 
   return (
     <section className="purchase-page">
@@ -454,7 +442,7 @@ export default function PurchaseManagement({
       {error && <div className="purchase-alert" role="alert">{error}</div>}
       {notice && <div className="purchase-success" role="status">{notice}</div>}
 
-      {view === 'list' && (
+      {(view === 'list' || view === 'details') && (
         <div className="purchase-list-card">
           <div className="purchase-list-toolbar">
             <div>
@@ -495,6 +483,25 @@ export default function PurchaseManagement({
                     <tr key={purchase.id}>
                       <td>
                         <strong>{purchase.purchase_number}</strong>
+                        <div className="purchase-history-items">
+                          {purchase.items.slice(0, 3).map((item) => (
+                            <div className="purchase-history-item" key={item.id}>
+                              <span>{item.product_name}</span>
+                              <small>
+                                {label('Qty', 'পরিমাণ')}: {Number(item.quantity).toLocaleString('en-IN')}
+                              </small>
+                            </div>
+                          ))}
+                          {purchase.items.length > 3 && (
+                            <button
+                              type="button"
+                              className="purchase-history-see-more"
+                              onClick={() => setPurchaseItemsForMore(purchase)}
+                            >
+                              … {label('See more', 'আরও দেখুন')}
+                            </button>
+                          )}
+                        </div>
                         {purchase.supplier_invoice_number && (
                           <small>{label('Invoice', 'চালান')}: {purchase.supplier_invoice_number}</small>
                         )}
@@ -529,10 +536,33 @@ export default function PurchaseManagement({
       {view === 'form' && (
         <form className="purchase-form" onSubmit={saveDraft}>
           <div className="purchase-form-heading">
-            <button type="button" className="purchase-back-button" onClick={() => setView('list')}>
-              <ArrowLeft size={16} />{label('Back to purchases', 'ক্রয়ে ফিরে যান')}
-            </button>
-            <h2>{currentPurchaseId ? label('Edit purchase draft', 'ক্রয়ের খসড়া সম্পাদনা') : label('Create purchase', 'ক্রয় তৈরি')}</h2>
+            <div className="purchase-form-heading-main">
+              <button type="button" className="purchase-back-button" onClick={() => setView('list')}>
+                <ArrowLeft size={16} />{label('Purchases', 'ক্রয় তালিকা')}
+              </button>
+              <div className="purchase-form-title">
+                <div className="purchase-form-title-row">
+                  <h2>{currentPurchaseId
+                    ? label('Edit purchase', 'ক্রয় সম্পাদনা')
+                    : label('New Purchase', 'নতুন ক্রয়')}</h2>
+                  <span className="purchase-fifo-badge">{label('FIFO Costing', 'FIFO কস্টিং')}</span>
+                </div>
+                <p>{label(
+                  'Record supplier purchases by branch. Posted receipts create FIFO cost layers for sales.',
+                  'শাখা অনুযায়ী সরবরাহকারীর ক্রয় রেকর্ড করুন। পোস্ট করা পণ্য বিক্রয়ের FIFO কস্ট লেয়ার তৈরি করে।',
+                )}</p>
+              </div>
+            </div>
+            <div className="purchase-form-heading-actions">
+              <span className="purchase-draft-badge">{label('Draft', 'খসড়া')}</span>
+              <button
+                type="button"
+                className="purchase-discard-button"
+                onClick={() => setView('list')}
+              >
+                {label('Discard', 'বাতিল')}
+              </button>
+            </div>
           </div>
 
           {!canManage ? (
@@ -556,9 +586,13 @@ export default function PurchaseManagement({
             </div>
           ) : references ? (
             <>
+              <div className="purchase-form-layout">
+                <div className="purchase-form-main">
               <div className="purchase-card">
-                <h3>{label('Supplier and receipt details', 'সরবরাহকারী ও গ্রহণের তথ্য')}</h3>
-                <div className="purchase-fields">
+                <div className="purchase-section-heading">
+                  <h3>{label('Supplier & Receipt Details', 'সরবরাহকারী ও গ্রহণের তথ্য')}</h3>
+                </div>
+                <div className="purchase-fields purchase-receipt-fields">
                   <label>
                     <span>{label('Supplier', 'সরবরাহকারী')} *</span>
                     <select
@@ -614,53 +648,6 @@ export default function PurchaseManagement({
                     />
                   </label>
                 </div>
-                {canManage && (
-                  <div className="purchase-supplier-tools">
-                    <button
-                      type="button"
-                      className="purchase-secondary-button"
-                      onClick={() => setShowSupplierForm((visible) => !visible)}
-                    >
-                      <Plus size={15} />{label('Add supplier', 'সরবরাহকারী যোগ করুন')}
-                    </button>
-                    {showSupplierForm && (
-                      <div className="purchase-supplier-box">
-                        <div className="purchase-fields">
-                          <label>
-                            <span>{label('Supplier name', 'সরবরাহকারীর নাম')} *</span>
-                            <input
-                              required
-                              value={supplierForm.supplier_name}
-                              onChange={(event) => setSupplierForm((current) => ({ ...current, supplier_name: event.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            <span>{label('Phone', 'ফোন')}</span>
-                            <input
-                              value={supplierForm.phone}
-                              onChange={(event) => setSupplierForm((current) => ({ ...current, phone: event.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            <span>GSTIN</span>
-                            <input
-                              value={supplierForm.gstin}
-                              onChange={(event) => setSupplierForm((current) => ({ ...current, gstin: event.target.value }))}
-                            />
-                          </label>
-                        </div>
-                        <button
-                          type="button"
-                          className="purchase-secondary-button"
-                          disabled={supplierSaving || !supplierForm.supplier_name.trim()}
-                          onClick={() => void createSupplier()}
-                        >
-                          {supplierSaving ? label('Adding…', 'যোগ হচ্ছে…') : label('Save supplier', 'সরবরাহকারী সংরক্ষণ')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
 
               <div className="purchase-card">
@@ -680,7 +667,7 @@ export default function PurchaseManagement({
                 {form.items.length === 0 ? (
                   <div className="purchase-empty">{label('Add at least one product.', 'অন্তত একটি পণ্য যোগ করুন।')}</div>
                 ) : (
-                  <div className="purchase-table-wrap">
+                  <div className="purchase-table-wrap purchase-line-table-wrap">
                     <table className="purchase-table purchase-line-table">
                       <thead>
                         <tr>
@@ -761,7 +748,8 @@ export default function PurchaseManagement({
                                   max="100"
                                   step="0.0001"
                                   value={item.tax_rate}
-                                  onChange={(event) => updateLine(item.rowId, { tax_rate: event.target.value })}
+                                  readOnly
+                                  aria-label={label('Effective product tax rate', 'পণ্যের কার্যকর করের হার')}
                                 />
                               </td>
                               <td>{money(lineTotal)}</td>
@@ -785,52 +773,83 @@ export default function PurchaseManagement({
                     </table>
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="purchase-add-item-button"
+                  onClick={() => setForm((current) => ({ ...current, items: [...current.items, newLine()] }))}
+                >
+                  <Plus size={14} />{label('Add item', 'পণ্য যোগ করুন')}
+                </button>
+                <div className="purchase-charges-heading">
+                  <h4>{label('Charges & Notes', 'খরচ ও নোট')}</h4>
+                </div>
                 <div className="purchase-fields purchase-extra-fields">
-                  <label>
-                    <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.transport_charge}
-                      onChange={(event) => setForm((current) => ({ ...current, transport_charge: event.target.value }))}
-                    />
-                  </label>
-                  <label>
-                    <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.other_charges}
-                      onChange={(event) => setForm((current) => ({ ...current, other_charges: event.target.value }))}
-                    />
-                  </label>
+                  <div className="purchase-charge-inputs">
+                    <label>
+                      <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.transport_charge}
+                        onChange={(event) => setForm((current) => ({ ...current, transport_charge: event.target.value }))}
+                      />
+                    </label>
+                    <label>
+                      <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.other_charges}
+                        onChange={(event) => setForm((current) => ({ ...current, other_charges: event.target.value }))}
+                      />
+                    </label>
+                  </div>
                   <label className="purchase-notes-field">
                     <span>{label('Notes', 'নোট')}</span>
                     <textarea
-                      rows={2}
+                      rows={4}
                       value={form.notes}
                       onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
                     />
                   </label>
                 </div>
-                <div className="purchase-totals">
-                  <span>{label('Subtotal', 'উপমোট')} <strong>{money(totals.subtotal)}</strong></span>
-                  <span>{label('Discount', 'ছাড়')} <strong>- {money(totals.discount)}</strong></span>
-                  <span>{label('Tax', 'কর')} <strong>{money(totals.tax)}</strong></span>
-                  <span className="purchase-grand-total">{label('Total', 'সর্বমোট')} <strong>{money(totals.total)}</strong></span>
-                </div>
               </div>
 
-              <footer className="purchase-form-actions">
-                <button type="button" className="purchase-secondary-button" onClick={() => setView('list')}>
-                  {label('Cancel', 'বাতিল')}
-                </button>
-                <button type="submit" className="purchase-primary-button" disabled={saving || posting}>
-                  <Save size={16} />{saving ? label('Saving…', 'সংরক্ষণ হচ্ছে…') : label('Save draft', 'খসড়া সংরক্ষণ')}
-                </button>
-                {currentPurchaseId && (
+                </div>
+
+                <aside className="purchase-summary-card">
+                  <div className="purchase-summary-heading">
+                    <h3>{label('Purchase Summary', 'ক্রয়ের সারাংশ')}</h3>
+                    <span>{label('Draft', 'খসড়া')}</span>
+                  </div>
+                  <div className="purchase-summary-content">
+                    <div className="purchase-summary-row">
+                      <span>{label('Subtotal', 'উপমোট')}</span>
+                      <strong>{money(totals.subtotal)}</strong>
+                    </div>
+                    <div className="purchase-summary-row">
+                      <span>{label('Discount', 'ছাড়')}</span>
+                      <strong>-{money(totals.discount)}</strong>
+                    </div>
+                    <div className="purchase-summary-row">
+                      <span>{label('Tax', 'কর')}</span>
+                      <strong>{money(totals.tax)}</strong>
+                    </div>
+                    <div className="purchase-summary-row">
+                      <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
+                      <strong>{money(Number(form.transport_charge || 0))}</strong>
+                    </div>
+                    <div className="purchase-summary-row">
+                      <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
+                      <strong>{money(Number(form.other_charges || 0))}</strong>
+                    </div>
+                    <div className="purchase-summary-total">
+                      <span>{label('Total Amount', 'সর্বমোট')}</span>
+                      <strong>{money(totals.total)}</strong>
+                    </div>
+                    <div className="purchase-summary-actions">
                   <button
                     type="button"
                     className="purchase-post-button"
@@ -839,8 +858,13 @@ export default function PurchaseManagement({
                   >
                     {posting ? label('Posting…', 'পোস্ট হচ্ছে…') : label('Post purchase', 'ক্রয় পোস্ট করুন')}
                   </button>
-                )}
-              </footer>
+                      <button type="submit" className="purchase-secondary-button" disabled={saving || posting}>
+                        <Save size={15} />{saving ? label('Saving…', 'সংরক্ষণ হচ্ছে…') : label('Save draft', 'খসড়া সংরক্ষণ')}
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+              </div>
             </>
           ) : (
             <div className="purchase-empty" role="alert">
@@ -861,6 +885,18 @@ export default function PurchaseManagement({
       )}
 
       {view === 'details' && selectedPurchase && (
+        <div
+          className="purchase-details-dialog-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setView('list')
+          }}
+        >
+        <div
+          className="purchase-details-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="purchase-detail-dialog-title"
+        >
         <div className="purchase-card purchase-details">
           <div className="purchase-details-toolbar">
             <button type="button" className="purchase-back-button" onClick={() => setView('list')}>
@@ -873,7 +909,7 @@ export default function PurchaseManagement({
           <div className="invoice-paper purchase-invoice-paper">
             <div className="invoice-heading">
               <div>
-                <h2>{label('Purchase Invoice', 'ক্রয় চালান')}</h2>
+                <h2 id="purchase-detail-dialog-title">{label('Purchase Invoice', 'ক্রয় চালান')}</h2>
                 <p>{selectedPurchase.branch_name}</p>
               </div>
               <div className="invoice-number">
@@ -896,6 +932,10 @@ export default function PurchaseManagement({
               <div>
                 <span className="invoice-label">{label('WAREHOUSE', 'গুদাম')}</span>
                 <strong>{selectedPurchase.warehouse_name}</strong>
+              </div>
+              <div>
+                <span className="invoice-label">{label('INPUT TAX RECOVERABLE', 'ইনপুট কর পুনরুদ্ধারযোগ্য')}</span>
+                <strong>{taxRecoveryStatus}</strong>
               </div>
               {selectedPurchase.due_date && (
                 <div>
@@ -983,6 +1023,84 @@ export default function PurchaseManagement({
               </button>
             </div>
           )}
+        </div>
+        </div>
+        </div>
+      )}
+
+      {purchaseItemsForMore && (
+        <div
+          className="purchase-items-dialog-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setPurchaseItemsForMore(null)
+          }}
+        >
+          <div
+            className="purchase-items-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="purchase-items-dialog-title"
+          >
+            <div className="purchase-items-dialog-heading">
+              <div>
+                <h2 id="purchase-items-dialog-title">{label('Purchase items', 'ক্রয় পণ্য')}</h2>
+                <p>{purchaseItemsForMore.purchase_number}</p>
+              </div>
+              <button
+                type="button"
+                className="purchase-items-dialog-close"
+                onClick={() => setPurchaseItemsForMore(null)}
+                aria-label={label('Close', 'বন্ধ করুন')}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="purchase-items-dialog-table-wrap">
+              <table className="purchase-items-dialog-table">
+                <thead>
+                  <tr>
+                    <th>{label('Product', 'পণ্য')}</th>
+                    <th>{label('Quantity', 'পরিমাণ')}</th>
+                    <th>{label('Unit cost', 'একক মূল্য')}</th>
+                    <th>{label('Total unit cost', 'মোট পণ্যমূল্য')}</th>
+                    <th>{label('Tax %', 'কর %')}</th>
+                    <th>{label('Tax', 'কর')}</th>
+                    <th>{label('Total', 'মোট')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {purchaseItemsForMore.items.map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <strong>{item.product_name}</strong>
+                        {item.sku && <small>{item.sku}</small>}
+                      </td>
+                      <td>{Number(item.quantity).toLocaleString('en-IN')}</td>
+                      <td>{money(item.unit_cost)}</td>
+                      <td>{money(Number(item.quantity) * Number(item.unit_cost))}</td>
+                      <td>{Number(item.tax_rate).toLocaleString('en-IN', { maximumFractionDigits: 4 })}%</td>
+                      <td>{money(item.tax_amount)}</td>
+                      <td>{money(item.line_total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="purchase-items-dialog-summary">
+              <div>
+                <span>{label('Transport charge', 'পরিবহন খরচ')}</span>
+                <strong>{money(purchaseItemsForMore.transport_charge)}</strong>
+              </div>
+              <div>
+                <span>{label('Other charges', 'অন্যান্য খরচ')}</span>
+                <strong>{money(purchaseItemsForMore.other_charges)}</strong>
+              </div>
+              <div className="purchase-items-dialog-total">
+                <span>{label('Purchase total', 'ক্রয়ের সর্বমোট')}</span>
+                <strong>{money(purchaseItemsForMore.total_amount)}</strong>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </section>

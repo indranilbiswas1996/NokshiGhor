@@ -13,6 +13,7 @@ from app.schemas.purchase import (
     PurchaseReferenceResponse,
     PurchaseSupplierCreateRequest,
     PurchaseSupplierResponse,
+    PurchaseSupplierUpdateRequest,
 )
 from app.services.purchase_service import (
     create_purchase_supplier,
@@ -20,6 +21,7 @@ from app.services.purchase_service import (
     get_purchase_references,
     post_purchase,
     save_purchase_draft,
+    update_purchase_supplier,
 )
 
 router = APIRouter(prefix="/purchases", tags=["Purchases"])
@@ -74,6 +76,26 @@ def create_supplier(
         db=db,
         business_id=current_business["id"],
         user_id=current_user["id"],
+        payload=payload,
+    )
+
+
+@router.patch(
+    "/suppliers/{supplier_id}",
+    response_model=PurchaseSupplierResponse,
+)
+def edit_supplier(
+    supplier_id: UUID,
+    payload: PurchaseSupplierUpdateRequest,
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(get_current_business),
+):
+    return update_purchase_supplier(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+        supplier_id=supplier_id,
         payload=payload,
     )
 

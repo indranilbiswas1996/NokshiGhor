@@ -21,6 +21,12 @@ class InventoryItemResponse(BaseModel):
     min_stock_level: Decimal
     purchase_price: Decimal
     estimated_purchase_value: Decimal
+    input_tax_recoverable_quantity: Decimal = Decimal("0")
+    input_tax_non_recoverable_quantity: Decimal = Decimal("0")
+    unclassified_quantity: Decimal = Decimal("0")
+    input_tax_recoverable_value: Decimal = Decimal("0")
+    input_tax_non_recoverable_value: Decimal = Decimal("0")
+    input_tax_recoverable_tax_amount: Decimal = Decimal("0")
     stock_status: Literal["in_stock", "low_stock", "out_of_stock"]
 
 
@@ -49,7 +55,7 @@ class ProductStockTransactionSourceResponse(BaseModel):
 
 class ProductStockTransactionResponse(BaseModel):
     transaction_id: UUID
-    movement_type: Literal["purchase_in", "sale_out"]
+    movement_type: Literal["purchase_in", "sale_out", "opening_in"]
     movement_at: datetime
     branch_id: UUID
     branch_name: str
@@ -59,6 +65,8 @@ class ProductStockTransactionResponse(BaseModel):
     unit_cost: Decimal
     total_cost: Decimal
     available_quantity: Decimal | None
+    input_tax_recoverable_amount: Decimal | None
+    input_tax_non_recoverable_amount: Decimal | None
     sources: list[ProductStockTransactionSourceResponse]
     profit: Decimal | None
 

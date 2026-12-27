@@ -218,6 +218,7 @@ class BusinessTaxProfileVersionAssignmentStatusUpdate(BaseModel):
 
 class BusinessTaxSettingsUpdate(BaseModel):
     timezone_name: str = "Asia/Kolkata"
+    input_tax_recoverable: bool = False
     country: str | None = None
     state: str | None = None
     region: str | None = None

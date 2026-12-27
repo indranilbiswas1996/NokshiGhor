@@ -1,11 +1,12 @@
 import { authApi } from './api/auth'
+import { SESSION_EXPIRED_EVENT } from './api/client'
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react'
 import {
   LayoutDashboard, Package, Boxes, ShoppingCart, ShoppingBag,
   Wallet, BriefcaseBusiness, ReceiptText, Users, GitBranch, Settings,
   Bell, Search, Menu, X, TrendingUp, Tags, Ruler,
   ArrowUpRight, Plus, SlidersHorizontal, Award,
-  ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2
+  ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2, Truck
 } from 'lucide-react'
 import './App.css'
 import AuthScreen from './components/AuthScreen'
@@ -25,6 +26,7 @@ import ProductVariantsManagement from './components/ProductVariantsManagement'
 import ProductsManagement from './components/ProductsManagement'
 import InventoryManagement from './components/InventoryManagement'
 import PurchaseManagement from './components/PurchaseManagement'
+import SupplierManagement from './components/SupplierManagement'
 import BrandManagement from './components/BrandManagement'
 import { PasswordResetPage, PasswordSecurityModal, type PasswordDialogMode } from './components/PasswordSecurity'
 import { branchApi } from './api/branch'
@@ -43,6 +45,7 @@ const navigation = [
     { label: 'Products', bn: 'পণ্য', icon: Package },
     { label: 'Inventory', bn: 'ইনভেন্টরি', icon: Boxes },
     { label: 'Purchase', bn: 'ক্রয়', icon: ShoppingCart },
+    { label: 'Supplier', bn: 'সরবরাহকারী', icon: Truck },
     { label: 'Sales & POS', bn: 'বিক্রয় ও POS', icon: ShoppingBag },
     { label: 'Customers', bn: 'গ্রাহক', icon: Users },
   ]},
@@ -235,6 +238,29 @@ const [dashboardPeriod, setDashboardPeriod] = useState<DashboardDateRange>(
 const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
 const [dashboardLoading, setDashboardLoading] = useState(false)
 const [dashboardError, setDashboardError] = useState('')
+
+useEffect(() => {
+  const handleSessionExpired = () => {
+    if (authenticatedBusiness) {
+      sessionStorage.removeItem(
+        `nokshighor-selected-branch:${authenticatedBusiness.id}`,
+      )
+    }
+    setAuthenticatedBusiness(null)
+    setAuthenticatedUser(null)
+    setAccessibleBusinesses(null)
+    setBusinessListError('')
+    setAccessibleBranches([])
+    setBranchSelectionRequired(false)
+    setBranchSelectionLoaded(false)
+    setBranchListError('')
+    setShowBusinessSelection(false)
+    setShowSuperAdminBeforeBusiness(false)
+  }
+
+  window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+}, [authenticatedBusiness])
 
 const handleAuthenticated = useCallback((business: Business) => {
   setShowSuperAdminBeforeBusiness(false)
@@ -633,6 +659,7 @@ if (authenticatedBusiness && branchSelectionRequired) {
       branches={accessibleBranches}
       loading={branchListLoading || !branchSelectionLoaded}
       error={branchListError}
+      themeColor={theme}
       onBack={openBusinessSelection}
       onSelect={(branchId) => {
         setSelectedBranchId(branchId)
@@ -781,6 +808,7 @@ if (!authenticatedBusiness) {
               if (item.label === 'Products') return canViewProducts
               if (item.label === 'Inventory') return canViewProducts
               if (item.label === 'Purchase') return canViewPurchases
+              if (item.label === 'Supplier') return canManagePurchases
               return true
             })
             if (visibleItems.length === 0) return null
@@ -991,7 +1019,7 @@ if (!authenticatedBusiness) {
           </div>
         </header>
 
-        <div className={`page-content ${activePage === 'Settings' ? 'settings-page-active' : ''}`}>
+        <div className={`page-content ${activePage === 'Settings' ? 'settings-page-active' : ''} ${activePage === 'Sales & POS' && isCreatingSale ? 'page-content-pos' : ''}`}>
           {activePage === 'Dashboard' && (
             <section className="welcome-row">
               <div>
@@ -1128,8 +1156,16 @@ if (!authenticatedBusiness) {
             <PurchaseManagement
               key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              businessId={authenticatedBusiness?.id ?? null}
               bengali={bengali}
               canManage={canManagePurchases}
+            />
+          )}
+          {activePage === 'Supplier' && canManagePurchases && (
+            <SupplierManagement
+              key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
+              branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              bengali={bengali}
             />
           )}
 

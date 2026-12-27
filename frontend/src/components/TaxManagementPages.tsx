@@ -292,7 +292,12 @@ export default function TaxManagementPages({ bengali = false, businessId, busine
     if (results[0].status === 'fulfilled') setTypes(results[0].value)
     if (results[1].status === 'fulfilled') setComponents(results[1].value)
     if (results[2].status === 'fulfilled') setProfiles(results[2].value)
-    if (results[3].status === 'fulfilled') setSettings(results[3].value.data as Record<string, unknown>)
+    if (results[3].status === 'fulfilled') {
+      setSettings({
+        ...results[3].value.data,
+        input_tax_recoverable: results[3].value.data.input_tax_recoverable === true,
+      })
+    }
     if (results[4].status === 'fulfilled') setAudit(results[4].value.data.items)
     if (results[5].status === 'fulfilled') setSchedules(results[5].value.data.items)
     if (results[6].status === 'fulfilled') setSalesReport(results[6].value.data as Record<string, unknown>)
@@ -2476,6 +2481,34 @@ export default function TaxManagementPages({ bengali = false, businessId, busine
           <article className="tax-content-card">
             <div className="tax-card-title"><div><Settings size={18}/><h3>Business Tax Settings</h3></div></div>
             {['country','state','region','tax_registration_number','registration_type','tax_jurisdiction','place_of_supply','timezone_name'].map((key)=><label className="tax-setting-row" key={key}><span>{key.replaceAll('_',' ')}</span><input value={String(settings[key]??'')} disabled={!canManage} onChange={(event)=>setSettings((current)=>({...current,[key]:event.target.value}))}/></label>)}
+            <div className="tax-setting-row tax-recoverable-setting">
+              <div>
+                <strong>{bengali ? 'ইনপুট ট্যাক্স ফেরতযোগ্য' : 'Input tax recoverable'}</strong>
+                <small>
+                  {bengali
+                    ? 'ফেরতযোগ্য ইনপুট ট্যাক্স স্টকের খরচের অংশ নয়।'
+                    : 'When enabled, recoverable input tax is excluded from inventory cost.'}
+                </small>
+              </div>
+              <div className="tax-recoverable-control">
+                <span>{settings.input_tax_recoverable === true
+                  ? (bengali ? 'হ্যাঁ' : 'Yes')
+                  : (bengali ? 'না' : 'No')}</span>
+                <label className="tax-switch">
+                  <input
+                    type="checkbox"
+                    aria-label={bengali ? 'ইনপুট ট্যাক্স ফেরতযোগ্য' : 'Input tax recoverable'}
+                    checked={settings.input_tax_recoverable === true}
+                    disabled={!canManage}
+                    onChange={(event)=>setSettings((current)=>({
+                      ...current,
+                      input_tax_recoverable: event.target.checked,
+                    }))}
+                  />
+                  <span />
+                </label>
+              </div>
+            </div>
             {canManage&&<button className="tax-primary-button tax-save" onClick={saveSettings}>Update Settings</button>}
           </article>
           <article className="tax-content-card">

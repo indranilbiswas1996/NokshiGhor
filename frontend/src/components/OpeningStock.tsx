@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { ArrowLeft, Plus, Trash2, PackagePlus, LoaderCircle, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, PackagePlus, LoaderCircle, CheckCircle2, X } from 'lucide-react'
 import { salesApi } from '../api/sales'
 import { openingStockApi } from '../api/openingStock'
 import { getProductUnitDisplayName } from '../utils/productUnitLabels'
@@ -94,6 +94,7 @@ export default function OpeningStock({
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [updating, setUpdating] = useState(false)
+  const [formDialogOpen, setFormDialogOpen] = useState(false)
   const [nextRowId, setNextRowId] = useState(2)
   const products = productResponse?.warehouseId === warehouseId
     ? productResponse.products
@@ -189,6 +190,14 @@ export default function OpeningStock({
   const hasUnselectedAvailableProduct = products.some((product) => (
     !selectedProductIds.includes(product.id)
     && !productsInOtherDrafts.has(product.id)
+  ))
+  const productsInAnySavedDraft = new Set(
+    savedDrafts
+      .filter((savedDraft) => savedDraft.warehouse_id === warehouseId)
+      .flatMap((savedDraft) => savedDraft.items.map((item) => item.product_id)),
+  )
+  const hasAvailableProductNotInSavedDraft = products.some((product) => (
+    !productsInAnySavedDraft.has(product.id)
   ))
 
   async function refreshSavedDrafts() {
@@ -290,6 +299,7 @@ export default function OpeningStock({
     setError('')
     setSuccess('')
     setEditSnapshot(null)
+    setFormDialogOpen(true)
 
     setDraft({
         message: 'Opening stock draft loaded',
@@ -372,6 +382,7 @@ export default function OpeningStock({
         setDraft(response)
         setEditSnapshot(null)
         setEditing(false)
+        setFormDialogOpen(false)
         await refreshSavedDrafts()
         setSuccess(bengali ? 'প্রাথমিক স্টকের খসড়া আপডেট হয়েছে।' : 'Opening stock draft updated successfully.')
     } catch (err) {
@@ -448,8 +459,30 @@ export default function OpeningStock({
     }
     setEditing(false)
     setEditSnapshot(null)
+    setFormDialogOpen(false)
     setError('')
     setSuccess('')
+  }
+
+  function closeFormDialog() {
+    if (editing) {
+      cancelDraftEdit()
+      return
+    }
+    setFormDialogOpen(false)
+  }
+
+  function beginNewDraft() {
+    setDraft(null)
+    setOpeningDate(localDateValue())
+    setNotes('')
+    setRows([{ rowId: 1, product_id: '', quantity: '', unit_cost: '0' }])
+    setNextRowId(2)
+    setEditing(false)
+    setEditSnapshot(null)
+    setError('')
+    setSuccess('')
+    setFormDialogOpen(true)
   }
 
   function beginDraftEdit() {
@@ -469,6 +502,11 @@ export default function OpeningStock({
   const noEligibleProducts = !loadingProducts
     && warehouses.length > 0
     && products.length === 0
+  const noProductAvailableForNewDraft = !draft
+    && !loadingProducts
+    && warehouses.length > 0
+    && products.length > 0
+    && !hasAvailableProductNotInSavedDraft
 
   if (loading) {
     return (
@@ -496,8 +534,8 @@ export default function OpeningStock({
         </div>}
       </div>
 
-      {error && <div className="opening-stock-alert error" role="alert">{error}</div>}
-      {success && <div className="opening-stock-alert success" role="status"><CheckCircle2 size={17} /> {success}</div>}
+      {error && !formDialogOpen && <div className="opening-stock-alert error" role="alert">{error}</div>}
+      {success && !formDialogOpen && <div className="opening-stock-alert success" role="status"><CheckCircle2 size={17} /> {success}</div>}
       {!noEligibleProducts && (
         <div className="opening-stock-card opening-stock-saved-drafts">
         <div className="opening-stock-card-title">
@@ -508,9 +546,29 @@ export default function OpeningStock({
             )}
             </div>
             {savedDrafts.length > 0 && (
-              <span className="opening-stock-draft-count">
-                {savedDrafts.length} {bengali ? 'টি খসড়া' : 'draft(s)'}
-              </span>
+              <div className="opening-stock-draft-heading-actions">
+                <span className="opening-stock-draft-count">
+                  {savedDrafts.length} {bengali ? 'টি খসড়া' : 'draft(s)'}
+                </span>
+                {!loadingProducts && hasAvailableProductNotInSavedDraft && (
+                  <button
+                    type="button"
+                    className="opening-stock-new-entry"
+                    onClick={beginNewDraft}
+                  >
+                    <Plus size={15} /> {bengali ? 'নতুন স্টক এন্ট্রি' : 'New Entry'}
+                  </button>
+                )}
+              </div>
+            )}
+            {savedDrafts.length === 0 && !loadingProducts && hasAvailableProductNotInSavedDraft && (
+              <button
+                type="button"
+                className="opening-stock-new-entry"
+                onClick={beginNewDraft}
+              >
+                <Plus size={15} /> {bengali ? 'নতুন স্টক এন্ট্রি' : 'New Entry'}
+              </button>
             )}
         </div>
 
@@ -582,16 +640,51 @@ export default function OpeningStock({
           <LoaderCircle className="opening-stock-spin" />
           {bengali ? 'যোগ্য পণ্য লোড হচ্ছে…' : 'Loading eligible products…'}
         </div>
-      ) : warehouses.length === 0 || products.length === 0 ? (
+      ) : warehouses.length === 0 || products.length === 0 || noProductAvailableForNewDraft ? (
         <div className="opening-stock-empty">
           {warehouses.length === 0
             ? (bengali ? 'এই শাখায় কোনো সক্রিয় গুদাম নেই।' : 'No active warehouse is available for this branch.')
-            : (bengali
+            : noProductAvailableForNewDraft
+              ? (bengali
+                ? 'নতুন খসড়া তৈরি করার মতো কোনো পণ্য বাকি নেই।'
+                : 'No products remain to add to a new draft.')
+              : (bengali
               ? 'এই গুদামে কোনো যোগ্য পণ্য নেই। যেসব পণ্যের স্টক মুভমেন্ট হয়নি, শুধু সেগুলোতেই প্রাথমিক স্টক যোগ করা যায়।'
               : 'No eligible products. Opening stock is only available for products with no stock movement in this warehouse.')}
         </div>
-      ) : (
-        <>
+      ) : formDialogOpen ? (
+        <div
+          className="opening-stock-form-overlay"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) closeFormDialog()
+          }}
+        >
+          <div
+            className="opening-stock-form-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="opening-stock-form-title"
+          >
+            <div className="opening-stock-form-dialog-heading">
+              <h3 id="opening-stock-form-title">
+                {draft
+                  ? (editing
+                    ? (bengali ? 'খসড়া সম্পাদনা' : 'Edit Opening Stock Draft')
+                    : (bengali ? 'প্রাথমিক স্টক খসড়া' : 'Opening Stock Draft'))
+                  : (bengali ? 'প্রাথমিক স্টক যোগ করুন' : 'Add Opening Stock')}
+              </h3>
+              <button
+                type="button"
+                className="opening-stock-form-dialog-close"
+                onClick={closeFormDialog}
+                disabled={busy}
+                aria-label={bengali ? 'বন্ধ করুন' : 'Close'}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {error && <div className="opening-stock-alert error" role="alert">{error}</div>}
+            {success && <div className="opening-stock-alert success" role="status"><CheckCircle2 size={17} /> {success}</div>}
           <div className="opening-stock-form-grid">
           <div className="opening-stock-card">
             <div className="opening-stock-card-title">
@@ -802,7 +895,7 @@ export default function OpeningStock({
             )}
             {!draft && (
               <div className="opening-stock-actions">
-                <button className="opening-stock-cancel" onClick={onCancel} disabled={busy}>
+                <button className="opening-stock-cancel" onClick={closeFormDialog} disabled={busy}>
                   {bengali ? 'বাতিল' : 'Cancel'}
                 </button>
                 <button className="opening-stock-save" onClick={handleCreateDraft} disabled={busy}>
@@ -817,8 +910,9 @@ export default function OpeningStock({
             )}
           </div>
           </div>
-        </>
-      )}
+          </div>
+        </div>
+      ) : null}
 
       {duplicateDraftsToOpen && (
         <div

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { Building2, LockKeyhole, Mail, ArrowRight, LoaderCircle, LogOut } from 'lucide-react'
 import { authApi } from '../api/auth'
+import { EXPIRED_AUTH_TOKEN_DETAIL, SESSION_EXPIRED_EVENT } from '../api/client'
 import type { Business } from '../types/auth'
 import './AuthScreen.css'
 
@@ -25,6 +26,20 @@ export default function AuthScreen({
   const [loading, setLoading] = useState(false)
   const [checking, setChecking] = useState(true)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setBusinesses([])
+      setIsSuperAdmin(false)
+      setMode('login')
+      setError('')
+      setChecking(false)
+      setLoading(false)
+    }
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [])
 
   useEffect(() => {
     const token = localStorage.getItem('nokshighor-access-token')
@@ -82,6 +97,13 @@ export default function AuthScreen({
       setMode('business')
     } catch (err) {
       const detail = isAxiosError(err) ? err.response?.data?.detail : undefined
+      if (detail === EXPIRED_AUTH_TOKEN_DETAIL) {
+        setBusinesses([])
+        setIsSuperAdmin(false)
+        setMode('login')
+        setError('')
+        return
+      }
       setError(
         typeof detail === 'string'
           ? detail
@@ -102,7 +124,10 @@ export default function AuthScreen({
       const result = await authApi.selectBusiness(businessId)
       onAuthenticated(result.business)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Business selection failed.')
+      const detail = isAxiosError(err) ? err.response?.data?.detail : undefined
+      if (detail !== EXPIRED_AUTH_TOKEN_DETAIL) {
+        setError(err instanceof Error ? err.message : 'Business selection failed.')
+      }
     } finally {
       setLoading(false)
     }

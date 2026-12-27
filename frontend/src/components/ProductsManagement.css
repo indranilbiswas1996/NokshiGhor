@@ -431,6 +431,50 @@
   font-size: 10px;
 }
 
+.products-table tbody tr.products-stock-row-clickable {
+  cursor: pointer;
+}
+
+.products-table tbody tr.products-stock-row-clickable:focus-visible {
+  outline: 2px solid #367353;
+  outline-offset: -2px;
+}
+
+.products-table tbody tr.products-stock-row-available > td {
+  background: #f0f8f3;
+  transition: background-color 140ms ease;
+}
+
+.products-table tbody tr.products-stock-row-available:hover > td {
+  background: #e3f1e8;
+}
+
+.products-table tbody tr.products-stock-row-out-of-stock > td {
+  background: #fff0ef;
+  transition: background-color 140ms ease;
+}
+
+.products-table tbody tr.products-stock-row-out-of-stock:hover > td {
+  background: #fde4e2;
+}
+
+.products-stock-quantity small {
+  display: block;
+  margin-top: 4px;
+  color: #87958f;
+  font-size: 9px;
+}
+
+.products-stock-out-of-stock {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #ffeded;
+  color: #ae4040;
+  font-size: 9px;
+  font-weight: 700;
+}
+
 .products-table td:first-child {
   width: 64px;
   min-width: 64px;
@@ -474,19 +518,6 @@
 
 .products-sku {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
-.products-average-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.products-average-cell .products-icon-button {
-  width: 28px;
-  height: 28px;
-  color: #367353;
 }
 
 .products-status {
@@ -563,7 +594,7 @@
 
 .products-average-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -653,7 +684,7 @@
 }
 
 .products-transaction-table {
-  min-width: 940px;
+  min-width: 1120px;
 }
 
 .products-transaction-available-full {

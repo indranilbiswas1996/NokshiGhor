@@ -38,6 +38,11 @@ class PurchaseSupplierCreateRequest(BaseModel):
     supplier_name: str = Field(min_length=1, max_length=200)
     phone: str | None = Field(default=None, max_length=20)
     gstin: str | None = Field(default=None, max_length=20)
+    payment_terms_days: int = Field(default=0, ge=0, le=2147483647)
+
+
+class PurchaseSupplierUpdateRequest(PurchaseSupplierCreateRequest):
+    pass
 
 
 class PurchaseSupplierResponse(BaseModel):
@@ -100,6 +105,7 @@ class PurchaseListItem(BaseModel):
     due_date: date | None = None
     purchase_status: str
     payment_status: str
+    input_tax_recoverable_snapshot: bool | None = None
     warehouse_id: UUID
     warehouse_name: str
     branch_id: UUID

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.schemas.purchase import (
     PurchaseDraftRequest,
     PurchaseSupplierCreateRequest,
+    PurchaseSupplierUpdateRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,8 @@ def create_purchase_supplier(
                     CAST(:business_id AS UUID),
                     :supplier_name,
                     :phone,
-                    :gstin
+                    :gstin,
+                    :payment_terms_days
                 )
             """),
             {
@@ -142,6 +144,7 @@ def create_purchase_supplier(
                 "supplier_name": payload.supplier_name,
                 "phone": payload.phone,
                 "gstin": payload.gstin,
+                "payment_terms_days": payload.payment_terms_days,
             },
         )
         supplier = result.scalar_one()
@@ -153,6 +156,48 @@ def create_purchase_supplier(
             exc,
             "create supplier",
             "Unable to create the supplier. Check the supplied details.",
+        )
+
+
+def update_purchase_supplier(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    supplier_id: UUID,
+    payload: PurchaseSupplierUpdateRequest,
+) -> dict:
+    try:
+        result = db.execute(
+            text("""
+                SELECT public.fn_update_purchase_supplier(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:supplier_id AS UUID),
+                    :supplier_name,
+                    :phone,
+                    :gstin,
+                    :payment_terms_days
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+                "supplier_id": str(supplier_id),
+                "supplier_name": payload.supplier_name,
+                "phone": payload.phone,
+                "gstin": payload.gstin,
+                "payment_terms_days": payload.payment_terms_days,
+            },
+        )
+        supplier = result.scalar_one()
+        db.commit()
+        return supplier
+    except SQLAlchemyError as exc:
+        db.rollback()
+        _raise_purchase_error(
+            exc,
+            "update supplier",
+            "Unable to update the supplier. Check the supplied details.",
         )
 
 

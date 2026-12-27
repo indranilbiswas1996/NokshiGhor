@@ -45,6 +45,14 @@ export const salesApi = {
     return response.data
   },
 
+  async getPreviousSaleCustomerName(phone: string): Promise<string | null> {
+    const response = await apiClient.get<string | null>(
+      '/sales/reference/customer-name',
+      { params: { phone } }
+    )
+    return response.data
+  },
+
   async getSalesWarehouses(): Promise<SalesWarehouse[]> {
     const response = await apiClient.get<SalesWarehouse[]>(
       '/sales/reference/warehouses'

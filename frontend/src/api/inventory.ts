@@ -17,6 +17,12 @@ export interface InventoryItem {
   min_stock_level: number
   purchase_price: number
   estimated_purchase_value: number
+  input_tax_recoverable_quantity: number
+  input_tax_non_recoverable_quantity: number
+  unclassified_quantity: number
+  input_tax_recoverable_value: number
+  input_tax_non_recoverable_value: number
+  input_tax_recoverable_tax_amount: number
   stock_status: InventoryStatus
 }
 
@@ -36,7 +42,7 @@ export interface InventoryListResponse {
 
 export interface ProductStockTransaction {
   transaction_id: string
-  movement_type: 'purchase_in' | 'sale_out'
+  movement_type: 'purchase_in' | 'sale_out' | 'opening_in'
   movement_at: string
   branch_id: string
   branch_name: string
@@ -46,6 +52,8 @@ export interface ProductStockTransaction {
   unit_cost: number | string
   total_cost: number | string
   available_quantity: number | string | null
+  input_tax_recoverable_amount: number | string | null
+  input_tax_non_recoverable_amount: number | string | null
   sources: ProductStockTransactionSource[]
   profit: number | string | null
 }

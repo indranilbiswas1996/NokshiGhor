@@ -77,7 +77,10 @@
   transform: translateY(-1px);
 }
 
-.branch-selection-option.all { border-color: #b8d7c4; background: #f3faf5; }
+.branch-selection-option.all {
+  border-color: color-mix(in srgb, var(--branch-theme) 45%, white);
+  background: color-mix(in srgb, var(--branch-theme) 10%, white);
+}
 
 .branch-selection-icon {
   width: 36px;
@@ -101,6 +104,12 @@
   background: #edf1ef;
   color: #64746b;
   font-size: 10px;
+}
+
+.branch-selection-option.all .branch-selection-icon,
+.branch-selection-option.all .branch-selection-status {
+  background: var(--branch-theme);
+  color: #fff;
 }
 
 .branch-selection-status.active { background: #e7f5eb; color: #27764c; }

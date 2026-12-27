@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { Check, Eye, ImagePlus, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
+import { Check, ImagePlus, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { inventoryApi, type ProductStockTransaction } from '../api/inventory'
 import { productsApi, type BusinessProduct, type ProductImage, type ProductPayload, type ProductUnitOption } from '../api/products'
@@ -45,6 +45,10 @@ interface StockAverageBranch {
   branchName: string
   quantity: number
   estimatedValue: number
+  inputTaxRecoverableQuantity: number
+  inputTaxNonRecoverableQuantity: number
+  inputTaxRecoverableTaxAmount: number
+  unclassifiedQuantity: number
 }
 
 interface StockAverageCalculation {
@@ -52,6 +56,33 @@ interface StockAverageCalculation {
   totalQuantity: number
   totalEstimatedValue: number
   averageUnitPrice: number
+  inputTaxRecoverableQuantity: number
+  inputTaxNonRecoverableQuantity: number
+  inputTaxRecoverableTaxAmount: number
+  unclassifiedQuantity: number
+}
+
+const emptyStockAverageCalculation: StockAverageCalculation = {
+  branches: [],
+  totalQuantity: 0,
+  totalEstimatedValue: 0,
+  averageUnitPrice: 0,
+  inputTaxRecoverableQuantity: 0,
+  inputTaxNonRecoverableQuantity: 0,
+  inputTaxRecoverableTaxAmount: 0,
+  unclassifiedQuantity: 0,
+}
+
+type StockTaxFilter = 'all' | 'recoverable' | 'nonrecoverable'
+
+function stockQuantityForFilter(
+  calculation: StockAverageCalculation | undefined,
+  filter: StockTaxFilter,
+): number {
+  if (!calculation) return 0
+  if (filter === 'recoverable') return calculation.inputTaxRecoverableQuantity
+  if (filter === 'nonrecoverable') return calculation.inputTaxNonRecoverableQuantity
+  return calculation.totalQuantity
 }
 
 const NO_TAX_SELECTION = 'no-tax'
@@ -185,6 +216,7 @@ export default function ProductsManagement({
   const [searchText, setSearchText] = useState('')
   const [categoryFilterId, setCategoryFilterId] = useState('')
   const [subcategoryFilterId, setSubcategoryFilterId] = useState('')
+  const [stockTaxFilter, setStockTaxFilter] = useState<StockTaxFilter>('all')
   const [completedRequestKey, setCompletedRequestKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [busyProductId, setBusyProductId] = useState<string | null>(null)
@@ -554,9 +586,17 @@ export default function ProductsManagement({
             branchName: item.branch_name,
             quantity: 0,
             estimatedValue: 0,
+            inputTaxRecoverableQuantity: 0,
+            inputTaxNonRecoverableQuantity: 0,
+            inputTaxRecoverableTaxAmount: 0,
+            unclassifiedQuantity: 0,
           }
           branch.quantity += item.available_quantity
           branch.estimatedValue += item.estimated_purchase_value
+          branch.inputTaxRecoverableQuantity += item.input_tax_recoverable_quantity
+          branch.inputTaxNonRecoverableQuantity += item.input_tax_non_recoverable_quantity
+          branch.inputTaxRecoverableTaxAmount += item.input_tax_recoverable_tax_amount
+          branch.unclassifiedQuantity += item.unclassified_quantity
           branches.set(item.branch_id, branch)
           branchesByProduct.set(item.product_id, branches)
         }
@@ -573,6 +613,22 @@ export default function ProductsManagement({
               totalQuantity,
               totalEstimatedValue,
               averageUnitPrice: totalEstimatedValue / totalQuantity,
+              inputTaxRecoverableQuantity: branches.reduce(
+                (total, branch) => total + branch.inputTaxRecoverableQuantity,
+                0,
+              ),
+              inputTaxNonRecoverableQuantity: branches.reduce(
+                (total, branch) => total + branch.inputTaxNonRecoverableQuantity,
+                0,
+              ),
+              inputTaxRecoverableTaxAmount: branches.reduce(
+                (total, branch) => total + branch.inputTaxRecoverableTaxAmount,
+                0,
+              ),
+              unclassifiedQuantity: branches.reduce(
+                (total, branch) => total + branch.unclassifiedQuantity,
+                0,
+              ),
             })
           }
         }
@@ -639,6 +695,14 @@ export default function ProductsManagement({
     return products.filter((product) => {
       if (categoryFilterId && product.catalog_category_id !== categoryFilterId) return false
       if (subcategoryFilterId && product.catalog_subcategory_id !== subcategoryFilterId) return false
+      if (
+        stockCalculationsByProduct
+        && stockTaxFilter !== 'all'
+        && stockQuantityForFilter(
+          stockCalculationsByProduct.get(product.id),
+          stockTaxFilter,
+        ) <= 0
+      ) return false
       if (!query) return true
       return [
         product.product_name,
@@ -656,11 +720,16 @@ export default function ProductsManagement({
     categoryNames,
     products,
     searchText,
+    stockCalculationsByProduct,
+    stockTaxFilter,
     subcategoryFilterId,
     subcategoryNames,
   ])
   const hasCatalogFilters = Boolean(
-    searchText.trim() || categoryFilterId || subcategoryFilterId,
+    searchText.trim()
+    || categoryFilterId
+    || subcategoryFilterId
+    || stockTaxFilter !== 'all',
   )
 
   const resetForm = useCallback(() => {
@@ -996,6 +1065,7 @@ export default function ProductsManagement({
 
   const stockMovementLabel = (movementType: ProductStockTransaction['movement_type']) => {
     if (movementType === 'purchase_in') return bengali ? 'ক্রয়' : 'Purchase'
+    if (movementType === 'opening_in') return bengali ? 'প্রারম্ভিক স্টক' : 'Opening stock'
     return bengali ? 'বিক্রয়' : 'Sale'
   }
 
@@ -1019,14 +1089,39 @@ export default function ProductsManagement({
     : null
   const selectedStockCalculation = stockCalculationProductId
     ? stockCalculationsByProduct?.get(stockCalculationProductId)
+      ?? (stockCalculationProduct?.track_inventory ? emptyStockAverageCalculation : undefined)
     : null
   const selectedStockTransactions = stockTransactions?.productId === stockCalculationProductId
     && stockTransactions.businessId === selectedBusinessId
     && stockTransactions.refreshKey === refreshKey
     ? stockTransactions
     : null
-  const purchaseTransactions = selectedStockTransactions?.status === 'loaded'
-    ? selectedStockTransactions.items.filter((transaction) => transaction.movement_type === 'purchase_in')
+  const stockBalanceAfterMovement = useMemo(() => {
+    const balanceByTransactionId = new Map<string, number>()
+    if (selectedStockTransactions?.status !== 'loaded') return balanceByTransactionId
+
+    const chronologicalTransactions = [...selectedStockTransactions.items].sort((left, right) => {
+      const timeDifference = new Date(left.movement_at).getTime() - new Date(right.movement_at).getTime()
+      return timeDifference || left.transaction_id.localeCompare(right.transaction_id)
+    })
+    const runningBalanceByBranch = new Map<string, number>()
+
+    for (const transaction of chronologicalTransactions) {
+      const quantity = Number(transaction.quantity)
+      const currentBalance = runningBalanceByBranch.get(transaction.branch_id) ?? 0
+      const nextBalance = transaction.movement_type === 'sale_out'
+        ? currentBalance - quantity
+        : currentBalance + quantity
+      runningBalanceByBranch.set(transaction.branch_id, nextBalance)
+      balanceByTransactionId.set(transaction.transaction_id, nextBalance)
+    }
+
+    return balanceByTransactionId
+  }, [selectedStockTransactions])
+  const purchaseAndOpeningTransactions = selectedStockTransactions?.status === 'loaded'
+    ? selectedStockTransactions.items.filter(
+      (transaction) => transaction.movement_type === 'purchase_in' || transaction.movement_type === 'opening_in',
+    )
     : []
   const saleTransactions = selectedStockTransactions?.status === 'loaded'
     ? selectedStockTransactions.items.filter((transaction) => transaction.movement_type === 'sale_out')
@@ -1058,7 +1153,7 @@ export default function ProductsManagement({
       cost,
     }
   }
-  const purchaseTotals = summarizeStockTransactions(purchaseTransactions)
+  const purchaseAndOpeningTotals = summarizeStockTransactions(purchaseAndOpeningTransactions)
   const saleTotals = summarizeStockTransactions(saleTransactions)
 
   const openStockCalculation = async (productId: string) => {
@@ -1126,8 +1221,8 @@ export default function ProductsManagement({
 
       <div className="products-info">
         {bengali
-          ? 'পণ্য ব্যবসার ক্যাটালগে একবার সংরক্ষিত হয়; শাখাভিত্তিক স্টক ইনভেন্টরিতে পরিচালিত হয়।'
-          : 'Products are shared in the business catalog; branch-specific quantities are managed in Inventory.'}
+          ? 'পুনরুদ্ধারযোগ্য বা অ-পুনরুদ্ধারযোগ্য কর অনুযায়ী অবশিষ্ট ক্রয় স্টক ফিল্টার করুন। পুরোনো ক্রয় ও অন্য স্টকের কর শ্রেণি জানা না থাকলে তা “সব স্টক”-এ অজানা হিসেবে দেখানো হয়।'
+          : 'Filter remaining purchase stock by tax treatment. Older purchases and other stock without a saved treatment are marked unknown under All.'}
       </div>
 
       {error && <div className="products-alert error" role="alert">{error}</div>}
@@ -1516,6 +1611,21 @@ export default function ProductsManagement({
               <option key={subcategory.id} value={subcategory.id}>{subcategory.subcategory_name}</option>
             ))}
           </select>
+          <select
+            value={stockTaxFilter}
+            disabled={!stockCalculationsByProduct}
+            onChange={(event) => {
+              const value = event.target.value
+              if (value === 'all' || value === 'recoverable' || value === 'nonrecoverable') {
+                setStockTaxFilter(value)
+              }
+            }}
+            aria-label={bengali ? 'ইনপুট কর অনুযায়ী স্টক ফিল্টার' : 'Filter stock by input tax treatment'}
+          >
+            <option value="all">{bengali ? 'সব স্টক' : 'All'}</option>
+            <option value="recoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য' : 'Input tax recoverable'}</option>
+            <option value="nonrecoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য নয়' : 'Input tax non-recoverable'}</option>
+          </select>
         </div>
         {loadingProducts ? (
           <div className="products-empty">{bengali ? 'লোড হচ্ছে…' : 'Loading products…'}</div>
@@ -1538,6 +1648,7 @@ export default function ProductsManagement({
                   <th>{bengali ? 'ক্যাটাগরি' : 'CATEGORY'}</th>
                   <th>{bengali ? 'সাব-ক্যাটাগরি' : 'SUB-CATEGORY'}</th>
                   <th>{bengali ? 'একক' : 'UNIT'}</th>
+                  <th>{bengali ? 'বর্তমান মজুত' : 'CURRENT STOCK'}</th>
                   <th>{bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'EXPECTED PURCHASE'}</th>
                   <th>{bengali ? 'বর্তমান স্টকের গড় ক্রয়মূল্য' : 'CURRENT STOCK AVG. PURCHASE'}</th>
                   <th>{bengali ? 'বিক্রয় মূল্য' : 'SELLING'}</th>
@@ -1548,7 +1659,37 @@ export default function ProductsManagement({
               </thead>
               <tbody>
                 {visibleProducts.map((product) => (
-                  <tr key={product.id}>
+                  <tr
+                    key={product.id}
+                    className={product.track_inventory && stockCalculationsByProduct
+                      ? `products-stock-row-clickable ${
+                        (stockCalculationsByProduct.get(product.id)?.totalQuantity ?? 0) > 0
+                          ? 'products-stock-row-available'
+                          : 'products-stock-row-out-of-stock'
+                      }`
+                      : undefined}
+                    tabIndex={product.track_inventory && stockCalculationsByProduct ? 0 : undefined}
+                    aria-label={product.track_inventory && stockCalculationsByProduct
+                      ? `${bengali ? 'গড় ক্রয়মূল্যের হিসাব দেখুন' : 'View average purchase calculation'}: ${product.product_name}`
+                      : undefined}
+                    onClick={(event) => {
+                      if (!product.track_inventory || !stockCalculationsByProduct) return
+                      if (event.target instanceof Element
+                        && event.target.closest('button, a, input, select, textarea, label')) return
+                      void openStockCalculation(product.id)
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        (event.key !== 'Enter' && event.key !== ' ')
+                        || !product.track_inventory
+                        || !stockCalculationsByProduct
+                      ) return
+                      if (event.target instanceof Element
+                        && event.target.closest('button, a, input, select, textarea, label')) return
+                      event.preventDefault()
+                      void openStockCalculation(product.id)
+                    }}
+                  >
                     <td className="products-table-image-cell">
                       {product.primary_image_url ? (
                         <img
@@ -1570,22 +1711,40 @@ export default function ProductsManagement({
                     <td>{categoryNames.get(product.catalog_category_id ?? '') || '—'}</td>
                     <td>{subcategoryNames.get(product.catalog_subcategory_id ?? '') || '—'}</td>
                     <td>{product.unit_symbol}</td>
+                    <td className="products-stock-quantity">
+                      {product.track_inventory && stockCalculationsByProduct ? (
+                        (stockCalculationsByProduct.get(product.id)?.totalQuantity ?? 0) <= 0
+                          ? (
+                            <span className="products-stock-out-of-stock">
+                              {bengali ? 'স্টক শেষ' : 'Out of Stock'}
+                            </span>
+                          )
+                          : formatStockQuantity(
+                            stockQuantityForFilter(
+                              stockCalculationsByProduct.get(product.id),
+                              stockTaxFilter,
+                            ),
+                            product.unit_symbol,
+                            product.decimal_places,
+                          )
+                      ) : '—'}
+                      {stockTaxFilter === 'all'
+                        && (stockCalculationsByProduct?.get(product.id)?.unclassifiedQuantity ?? 0) > 0 && (
+                          <small>
+                            {bengali ? 'কর শ্রেণি অজানা: ' : 'Tax treatment unknown: '}
+                            {formatStockQuantity(
+                              stockCalculationsByProduct?.get(product.id)?.unclassifiedQuantity ?? 0,
+                              product.unit_symbol,
+                              product.decimal_places,
+                            )}
+                          </small>
+                        )}
+                    </td>
                     <td>{currency(product.purchase_price)}</td>
                     <td>
-                      {stockCalculationsByProduct?.has(product.id) ? (
-                        <div className="products-average-cell">
-                          <span>{currency(stockCalculationsByProduct.get(product.id)?.averageUnitPrice ?? 0)}</span>
-                          <button
-                            type="button"
-                            className="products-icon-button"
-                            title={bengali ? 'গড় ক্রয়মূল্যের হিসাব দেখুন' : 'View average purchase calculation'}
-                            aria-label={`${bengali ? 'গড় ক্রয়মূল্যের হিসাব দেখুন' : 'View average purchase calculation'}: ${product.product_name}`}
-                            onClick={() => void openStockCalculation(product.id)}
-                          >
-                            <Eye size={15} />
-                          </button>
-                        </div>
-                      ) : '—'}
+                      {product.track_inventory && stockCalculationsByProduct
+                        ? currency(stockCalculationsByProduct.get(product.id)?.averageUnitPrice ?? 0)
+                        : '—'}
                     </td>
                     <td>{currency(product.selling_price)}</td>
                     <td>
@@ -1854,27 +2013,49 @@ export default function ProductsManagement({
                 <div>
                   <span>{bengali ? 'গড় ক্রয়মূল্য' : 'Average purchase price'}</span>
                   <strong>
-                    {currency(selectedStockCalculation.averageUnitPrice)} / {stockCalculationProduct.unit_symbol}
+                    {selectedStockCalculation.totalQuantity > 0
+                      ? `${currency(selectedStockCalculation.averageUnitPrice)} / ${stockCalculationProduct.unit_symbol}`
+                      : '—'}
                   </strong>
+                </div>
+                <div>
+                  <span>
+                    {bengali
+                      ? 'অবশিষ্ট স্টকের পুনরুদ্ধারযোগ্য ইনপুট কর'
+                      : 'Recoverable input tax in remaining stock'}
+                  </span>
+                  <strong>{currency(selectedStockCalculation.inputTaxRecoverableTaxAmount)}</strong>
                 </div>
               </div>
 
               <p className="products-average-formula">
                 <strong>
-                  {currency(selectedStockCalculation.totalEstimatedValue)}
-                  {' ÷ '}
-                  {selectedStockCalculation.totalQuantity.toLocaleString('en-IN', {
-                    maximumFractionDigits: stockCalculationProduct.decimal_places,
-                  })}
-                  {' = '}
-                  {currency(selectedStockCalculation.averageUnitPrice)}
-                  {' / '}
-                  {stockCalculationProduct.unit_symbol}
+                  {selectedStockCalculation.totalQuantity > 0 ? (
+                    <>
+                      {currency(selectedStockCalculation.totalEstimatedValue)}
+                      {' ÷ '}
+                      {selectedStockCalculation.totalQuantity.toLocaleString('en-IN', {
+                        maximumFractionDigits: stockCalculationProduct.decimal_places,
+                      })}
+                      {' = '}
+                      {currency(selectedStockCalculation.averageUnitPrice)}
+                      {' / '}
+                      {stockCalculationProduct.unit_symbol}
+                    </>
+                  ) : (
+                    bengali
+                      ? 'বর্তমান স্টক নেই — গড় ক্রয়মূল্য গণনা করা যায় না'
+                      : 'No current stock — average purchase price cannot be calculated'
+                  )}
                 </strong>
                 <span>
-                  {bengali
-                    ? 'গড় ক্রয়মূল্য = বর্তমান FIFO মূল্য ÷ বর্তমান স্টক'
-                    : 'Average purchase price = current FIFO value ÷ current stock'}
+                  {selectedStockCalculation.totalQuantity > 0
+                    ? (bengali
+                      ? 'গড় ক্রয়মূল্য = বর্তমান FIFO মূল্য ÷ বর্তমান স্টক'
+                      : 'Average purchase price = current FIFO value ÷ current stock')
+                    : (bengali
+                      ? 'ক্রয় ও বিক্রয়ের বিবরণ নিচে দেখুন।'
+                      : 'See the purchase and sales details below.')}
                 </span>
               </p>
 
@@ -1891,24 +2072,32 @@ export default function ProductsManagement({
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedStockCalculation.branches.map((branch) => (
-                        <tr key={branch.branchId}>
-                          <td>{branch.branchName}</td>
-                          <td>
-                            {formatStockQuantity(
-                              branch.quantity,
-                              stockCalculationProduct.unit_symbol,
-                              stockCalculationProduct.decimal_places,
-                            )}
-                          </td>
-                          <td>{currency(branch.estimatedValue)}</td>
-                          <td>
-                            {currency(branch.estimatedValue / branch.quantity)}
-                            {' / '}
-                            {stockCalculationProduct.unit_symbol}
+                      {selectedStockCalculation.branches.length > 0 ? (
+                        selectedStockCalculation.branches.map((branch) => (
+                          <tr key={branch.branchId}>
+                            <td>{branch.branchName}</td>
+                            <td>
+                              {formatStockQuantity(
+                                branch.quantity,
+                                stockCalculationProduct.unit_symbol,
+                                stockCalculationProduct.decimal_places,
+                              )}
+                            </td>
+                            <td>{currency(branch.estimatedValue)}</td>
+                            <td>
+                              {currency(branch.estimatedValue / branch.quantity)}
+                              {' / '}
+                              {stockCalculationProduct.unit_symbol}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={4}>
+                            {bengali ? 'কোনো অবশিষ্ট স্টক নেই।' : 'No remaining stock.'}
                           </td>
                         </tr>
-                      ))}
+                      )}
                     </tbody>
                     <tfoot>
                       <tr>
@@ -1933,11 +2122,11 @@ export default function ProductsManagement({
               </section>
 
               <section className="products-average-breakdown products-stock-transactions">
-                <h3>{bengali ? 'ক্রয় ও বিক্রয়' : 'Purchases and sales'}</h3>
+                <h3>{bengali ? 'ক্রয়, বিক্রয় ও প্রারম্ভিক স্টক' : 'Purchases, sales, and opening stock'}</h3>
                 <p className="products-average-note">
                   {bengali
-                    ? 'এখানে শুধু ক্রয় রসিদ ও বিক্রয় দেখানো হয়েছে। বর্তমান FIFO মূল্য অন্যান্য স্টক মুভমেন্টও অন্তর্ভুক্ত করতে পারে।'
-                    : 'This list includes purchase receipts and sales only. Current FIFO valuation may also include other stock movements.'}
+                    ? 'এই তালিকায় প্রারম্ভিক স্টক, ক্রয় রসিদ ও বিক্রয় দেখানো হয়েছে। প্রারম্ভিক স্টকের করের তথ্য পাওয়া যায় না। বর্তমান FIFO মূল্য অন্যান্য স্টক মুভমেন্টও অন্তর্ভুক্ত করতে পারে।'
+                    : 'This list includes opening stock, purchase receipts, and sales. Tax details are unavailable for opening stock. Current FIFO valuation may include other stock movements.'}
                 </p>
 
                 {selectedStockTransactions?.status === 'loading' && (
@@ -1954,11 +2143,13 @@ export default function ProductsManagement({
                   <>
                     <div className="products-average-summary products-transaction-summary">
                       <div>
-                        <span>{bengali ? 'মোট ক্রয়' : 'Total purchased'}</span>
+                        <span>
+                          {bengali ? 'মোট ক্রয় ও প্রারম্ভিক স্টক' : 'Total purchased + opening stock'}
+                        </span>
                         <strong>
-                          {purchaseTotals.quantity}
+                          {purchaseAndOpeningTotals.quantity}
                           {' · '}
-                          {currency(purchaseTotals.cost)}
+                          {currency(purchaseAndOpeningTotals.cost)}
                         </strong>
                       </div>
                       <div>
@@ -1984,67 +2175,86 @@ export default function ProductsManagement({
                               <th>{bengali ? 'ধরন' : 'TYPE'}</th>
                               <th>{bengali ? 'শাখা' : 'BRANCH'}</th>
                               <th>{bengali ? 'পরিমাণ' : 'QUANTITY'}</th>
-                              <th>{bengali ? 'উপলব্ধ পরিমাণ / কোন ক্রয় থেকে বিক্রি' : 'AVAILABLE QUANTITY / SOLD FROM'}</th>
+                              <th>
+                                {bengali
+                                  ? 'মুভমেন্টের পর উপলব্ধ স্টক / বিক্রির উৎস'
+                                  : 'AVAILABLE STOCK AFTER MOVEMENT / SOLD FROM'}
+                              </th>
+                              <th>{bengali ? 'পুনরুদ্ধারযোগ্য ইনপুট কর' : 'RECOVERABLE INPUT TAX'}</th>
+                              <th>{bengali ? 'অ-পুনরুদ্ধারযোগ্য ইনপুট কর' : 'NON-RECOVERABLE INPUT TAX'}</th>
                               <th>{bengali ? 'একক মূল্য' : 'UNIT COST'}</th>
                               <th>{bengali ? 'মোট খরচ' : 'TOTAL COST'}</th>
                               <th>{bengali ? 'লাভ' : 'PROFIT'}</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {selectedStockTransactions.items.map((transaction) => (
-                              <tr key={transaction.transaction_id}>
-                                <td>{new Date(transaction.movement_at).toLocaleString('en-IN')}</td>
-                                <td>{stockMovementLabel(transaction.movement_type)}</td>
-                                <td>{transaction.branch_name}</td>
-                                <td>
-                                  {formatStockQuantity(
-                                    Number(transaction.quantity),
-                                    transaction.unit_symbol,
-                                    transaction.unit_decimal_places,
-                                  )}
-                                </td>
-                                <td className={transaction.movement_type === 'purchase_in'
-                                  ? stockAvailabilityClass(
-                                    Number(transaction.available_quantity ?? 0),
-                                    Number(transaction.quantity),
-                                  )
-                                  : undefined}
-                                >
-                                  {transaction.movement_type === 'purchase_in' ? (
-                                    formatStockQuantity(
-                                      Number(transaction.available_quantity ?? 0),
+                            {selectedStockTransactions.items.map((transaction) => {
+                              const isInbound = transaction.movement_type !== 'sale_out'
+                              const stockAfterMovement = stockBalanceAfterMovement.get(transaction.transaction_id) ?? 0
+                              return (
+                                <tr key={transaction.transaction_id}>
+                                  <td>{new Date(transaction.movement_at).toLocaleString('en-IN')}</td>
+                                  <td>{stockMovementLabel(transaction.movement_type)}</td>
+                                  <td>{transaction.branch_name}</td>
+                                  <td>
+                                    {formatStockQuantity(
+                                      Number(transaction.quantity),
                                       transaction.unit_symbol,
                                       transaction.unit_decimal_places,
+                                    )}
+                                  </td>
+                                  <td className={isInbound
+                                    ? stockAvailabilityClass(
+                                      stockAfterMovement,
+                                      Number(transaction.quantity),
                                     )
-                                  ) : transaction.sources.length > 0 ? (
-                                    <div className="products-transaction-sources">
-                                      {transaction.sources.map((source) => (
-                                        <span key={source.transaction_id}>
-                                          {stockSourceLabel(source.movement_type)}
-                                          {' · '}
-                                          {formatStockQuantity(
-                                            Number(source.quantity),
-                                            source.unit_symbol,
-                                            source.unit_decimal_places,
-                                          )}
-                                          {' · '}
-                                          {new Date(source.movement_at).toLocaleString('en-IN')}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    bengali ? 'উৎসের তথ্য নেই' : 'Source details unavailable'
-                                  )}
-                                </td>
-                                <td>{currency(Number(transaction.unit_cost))}</td>
-                                <td>{currency(Number(transaction.total_cost))}</td>
-                                <td>
-                                  {transaction.movement_type === 'sale_out' && transaction.profit !== null
-                                    ? currency(Number(transaction.profit))
-                                    : '—'}
-                                </td>
-                              </tr>
-                            ))}
+                                    : undefined}>
+                                    {isInbound ? (
+                                      formatStockQuantity(
+                                        stockAfterMovement,
+                                        transaction.unit_symbol,
+                                        transaction.unit_decimal_places,
+                                      )
+                                    ) : transaction.sources.length > 0 ? (
+                                      <div className="products-transaction-sources">
+                                        {transaction.sources.map((source) => (
+                                          <span key={source.transaction_id}>
+                                            {stockSourceLabel(source.movement_type)}
+                                            {' · '}
+                                            {formatStockQuantity(
+                                              Number(source.quantity),
+                                              source.unit_symbol,
+                                              source.unit_decimal_places,
+                                            )}
+                                            {' · '}
+                                            {new Date(source.movement_at).toLocaleString('en-IN')}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      bengali ? 'উৎসের তথ্য নেই' : 'Source details unavailable'
+                                    )}
+                                  </td>
+                                  <td>
+                                    {transaction.input_tax_recoverable_amount === null
+                                      ? '—'
+                                      : currency(Number(transaction.input_tax_recoverable_amount))}
+                                  </td>
+                                  <td>
+                                    {transaction.input_tax_non_recoverable_amount === null
+                                      ? '—'
+                                      : currency(Number(transaction.input_tax_non_recoverable_amount))}
+                                  </td>
+                                  <td>{currency(Number(transaction.unit_cost))}</td>
+                                  <td>{currency(Number(transaction.total_cost))}</td>
+                                  <td>
+                                    {transaction.movement_type === 'sale_out' && transaction.profit !== null
+                                      ? currency(Number(transaction.profit))
+                                      : '—'}
+                                  </td>
+                                </tr>
+                              )
+                            })}
                           </tbody>
                         </table>
                       </div>

@@ -79,6 +79,7 @@ export interface Purchase {
   due_date: string | null
   purchase_status: string
   payment_status: string
+  input_tax_recoverable_snapshot: boolean | null
   warehouse_id: string
   warehouse_name: string
   branch_id: string
@@ -102,7 +103,10 @@ export interface PurchaseSupplierInput {
   supplier_name: string
   phone: string | null
   gstin: string | null
+  payment_terms_days: number
 }
+
+export type PurchaseSupplierUpdateInput = PurchaseSupplierInput
 
 export interface PurchaseDraftResponse {
   message: string
@@ -137,6 +141,17 @@ export const purchasesApi = {
   async createSupplier(payload: PurchaseSupplierInput): Promise<PurchaseSupplier> {
     const response = await apiClient.post<PurchaseSupplier>(
       '/purchases/suppliers',
+      payload,
+    )
+    return response.data
+  },
+
+  async updateSupplier(
+    supplierId: string,
+    payload: PurchaseSupplierUpdateInput,
+  ): Promise<PurchaseSupplier> {
+    const response = await apiClient.patch<PurchaseSupplier>(
+      `/purchases/suppliers/${supplierId}`,
       payload,
     )
     return response.data

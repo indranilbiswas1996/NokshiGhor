@@ -10,6 +10,8 @@ export interface SaleCreateRequest {
   branch_id?: string | null
   customer_id?: string | null
   warehouse_id?: string | null
+  walk_in_customer_name?: string | null
+  walk_in_customer_phone?: string | null
   sale_date?: string
   due_date?: string | null
   discount_amount?: number
@@ -20,8 +22,6 @@ export interface SaleCreateRequest {
 }
 
 export interface SaleCheckoutRequest extends SaleCreateRequest {
-  walk_in_customer_name?: string | null
-  walk_in_customer_phone?: string | null
   payment_method_id?: string | null
   payment_amount: number | null
   transaction_reference?: string | null
@@ -107,6 +107,9 @@ export interface SaleDraftResponse {
 export interface SalesProduct {
   id: string
   product_name: string
+  catalog_category_id?: string | null
+  category_name?: string | null
+  primary_image_url?: string | null
   sku: string | null
   barcode: string | null
   manufacturer_qr: string | null

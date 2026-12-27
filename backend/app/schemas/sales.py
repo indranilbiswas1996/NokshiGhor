@@ -21,6 +21,8 @@ class SaleCreateRequest(BaseModel):
     branch_id: UUID | None = None
     customer_id: UUID | None = None
     warehouse_id: UUID | None = None
+    walk_in_customer_name: str | None = Field(default=None, max_length=200)
+    walk_in_customer_phone: str | None = Field(default=None, max_length=20)
     sale_date: date = Field(default_factory=date.today)
     due_date: date | None = None
     discount_amount: Decimal = Field(
@@ -43,8 +45,6 @@ class SaleCreateRequest(BaseModel):
 
 
 class SaleCheckoutRequest(SaleCreateRequest):
-    walk_in_customer_name: str | None = Field(default=None, max_length=200)
-    walk_in_customer_phone: str | None = Field(default=None, max_length=20)
     payment_method_id: UUID | None = None
     payment_amount: Decimal | None = Field(
         default=None, ge=0, max_digits=14, decimal_places=2

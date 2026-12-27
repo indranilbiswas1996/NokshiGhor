@@ -118,6 +118,10 @@ export interface ProductTaxAssignment {
   next_mapping_effective_at?: string | null
 }
 
+export interface BusinessTaxSettings extends Record<string, unknown> {
+  input_tax_recoverable: boolean
+}
+
 export interface ProductTaxAssignmentCreate {
   product_id: string
   tax_profile_id: string
@@ -254,7 +258,8 @@ export const taxApi = {
     apiClient.patch<TaxComponent>(`/tax/components/${id}/status`, { is_active: isActive }, businessParams(businessId)),
   updateProfile: (businessId: string | null, id: string, payload: Partial<TaxProfile>) =>
     apiClient.patch<TaxProfile>(`/tax/profiles/${id}`, payload, businessParams(businessId)),
-  getSettings: (businessId: string | null) => apiClient.get('/tax/settings', businessParams(businessId)),
+  getSettings: (businessId: string | null) =>
+    apiClient.get<BusinessTaxSettings>('/tax/settings', businessParams(businessId)),
   saveSettings: (businessId: string | null, payload: Record<string, unknown>) =>
     apiClient.put('/tax/settings', payload, businessParams(businessId)),
   previewMapping: (businessId: string | null, payload: {

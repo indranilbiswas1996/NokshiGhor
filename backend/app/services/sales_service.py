@@ -38,6 +38,37 @@ def _sale_draft_params(business_id: UUID, user_id: UUID, payload: SaleCreateRequ
         "items": json.dumps(items),
     }
 
+
+def _set_walk_in_sale_details(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    sale_id: UUID,
+    payload: SaleCreateRequest,
+) -> None:
+    if payload.customer_id is not None:
+        return
+
+    db.execute(
+        text("""
+            SELECT public.fn_set_walk_in_sale_details(
+                CAST(:business_id AS UUID),
+                CAST(:user_id AS UUID),
+                CAST(:sale_id AS UUID),
+                :customer_name,
+                :customer_phone
+            )
+        """),
+        {
+            "business_id": str(business_id),
+            "user_id": str(user_id),
+            "sale_id": str(sale_id),
+            "customer_name": payload.walk_in_customer_name,
+            "customer_phone": payload.walk_in_customer_phone,
+        },
+    )
+
+
 def create_sale_draft(
     db: Session,
     business_id: UUID,
@@ -88,6 +119,7 @@ def create_sale_draft(
             )
 
         result = db.execute(statement, params).scalar_one()
+        _set_walk_in_sale_details(db, business_id, user_id, result, payload)
         db.execute(
             text("""
                 SELECT public.fn_apply_sale_tax_snapshots(
@@ -180,25 +212,7 @@ def checkout_sale(
             params,
         ).scalar_one()
 
-        if payload.customer_id is None:
-            db.execute(
-                text("""
-                    SELECT public.fn_set_walk_in_sale_details(
-                        CAST(:business_id AS UUID),
-                        CAST(:user_id AS UUID),
-                        CAST(:sale_id AS UUID),
-                        :customer_name,
-                        :customer_phone
-                    )
-                """),
-                {
-                    "business_id": str(business_id),
-                    "user_id": str(user_id),
-                    "sale_id": str(sale_id),
-                    "customer_name": payload.walk_in_customer_name,
-                    "customer_phone": payload.walk_in_customer_phone,
-                },
-            )
+        _set_walk_in_sale_details(db, business_id, user_id, sale_id, payload)
 
         db.execute(
             text("""
@@ -456,6 +470,36 @@ def get_sales_customers(
         raise HTTPException(
             status_code=503,
             detail="Unable to retrieve sales customers",
+        )
+
+
+def get_previous_sale_customer_name(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    phone: str,
+):
+    try:
+        return db.execute(
+            text("""
+                SELECT public.fn_get_previous_sale_customer_name(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    :phone
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+                "phone": phone,
+            },
+        ).scalar_one_or_none()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Unable to find a previous sale by customer phone")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to check previous sales for this mobile number",
         )
 
 
