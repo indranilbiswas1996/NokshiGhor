@@ -43,6 +43,16 @@ class SaleCreateRequest(BaseModel):
             raise ValueError("Due date cannot be earlier than sale date")
         return self
 
+    @model_validator(mode="after")
+    def validate_walk_in_name(self):
+        if (
+            self.customer_id is None
+            and (self.walk_in_customer_phone or "").strip()
+            and not (self.walk_in_customer_name or "").strip()
+        ):
+            raise ValueError("Customer name is required when a mobile number is provided")
+        return self
+
 
 class SaleCheckoutRequest(SaleCreateRequest):
     payment_method_id: UUID | None = None

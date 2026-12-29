@@ -1,11 +1,22 @@
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { Building2, LockKeyhole, Mail, ArrowRight, LoaderCircle, LogOut } from 'lucide-react'
+import { Building2, LockKeyhole, Mail, ArrowRight, LoaderCircle, LogOut, Palette } from 'lucide-react'
 import { authApi } from '../api/auth'
 import { EXPIRED_AUTH_TOKEN_DETAIL, SESSION_EXPIRED_EVENT } from '../api/client'
 import type { Business } from '../types/auth'
+import { PasswordSecurityModal } from './PasswordSecurity'
 import './AuthScreen.css'
+
+const authThemes = [
+  { name: 'Dusty Rose', color: '#A8797D' },
+  { name: 'Sage Green', color: '#8DA995' },
+  { name: 'Soft Blue', color: '#829DB8' },
+  { name: 'Lavender', color: '#9A8BB5' },
+  { name: 'Warm Amber', color: '#C49B68' },
+  { name: 'Classic Maroon', color: '#824B52' },
+  { name: 'Plum Shade', color: '#A05490' },
+]
 
 interface AuthScreenProps {
   onAuthenticated: (business: Business) => void
@@ -26,6 +37,16 @@ export default function AuthScreen({
   const [loading, setLoading] = useState(false)
   const [checking, setChecking] = useState(true)
   const [error, setError] = useState('')
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
+  const [theme, setTheme] = useState(() => (
+    localStorage.getItem('nokshighor-theme') || '#A8797D'
+  ))
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent', theme)
+    document.documentElement.style.setProperty('--theme-primary', theme)
+    localStorage.setItem('nokshighor-theme', theme)
+  }, [theme])
 
   useEffect(() => {
     const handleSessionExpired = () => {
@@ -156,7 +177,10 @@ export default function AuthScreen({
   }
 
   return (
-    <div className="auth-page">
+    <div
+      className="auth-page"
+      style={{ '--accent': theme, '--theme-primary': theme } as CSSProperties}
+    >
       <section className="auth-card">
         <div className="auth-brand">
           <div className="auth-brand-icon"><Building2 size={25} /></div>
@@ -166,13 +190,27 @@ export default function AuthScreen({
           </div>
         </div>
 
+        <div className="auth-theme-picker" aria-label="Choose theme color">
+          <div className="auth-theme-label"><Palette size={14} /> Choose theme</div>
+          <div className="auth-theme-options">
+            {authThemes.map((option) => (
+              <button
+                key={option.color}
+                type="button"
+                className={`auth-theme-swatch${theme === option.color ? ' active' : ''}`}
+                style={{ '--swatch': option.color } as CSSProperties}
+                title={option.name}
+                aria-label={option.name}
+                aria-pressed={theme === option.color}
+                onClick={() => setTheme(option.color)}
+              />
+            ))}
+          </div>
+        </div>
+
         {mode === 'login' ? (
           <>
-            <div className="auth-heading">
-              <h2>Welcome back</h2>
-              <p>Sign in to continue to your workspace.</p>
-            </div>
-
+            
             <form className="auth-form" onSubmit={handleLogin}>
               <label>Email address</label>
               <div className="auth-input-wrap">
@@ -198,6 +236,17 @@ export default function AuthScreen({
                   autoComplete="current-password"
                   required
                 />
+              </div>
+
+              <div className="auth-forgot-row">
+                <button
+                  type="button"
+                  className="auth-forgot-button"
+                  onClick={() => setForgotPasswordOpen(true)}
+                  disabled={loading}
+                >
+                  Forgot Password?
+                </button>
               </div>
 
               {error && <p className="auth-error">{error}</p>}
@@ -304,6 +353,13 @@ export default function AuthScreen({
         © {new Date().getFullYear()} NokshiGhor. All rights reserved.
         </p>
       </section>
+      {forgotPasswordOpen && (
+        <PasswordSecurityModal
+          mode="forgot"
+          email={email.trim()}
+          onClose={() => setForgotPasswordOpen(false)}
+        />
+      )}
     </div>
   )
 }

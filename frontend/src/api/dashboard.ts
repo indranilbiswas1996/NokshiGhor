@@ -30,12 +30,36 @@ export interface DashboardTransaction {
   type: 'sale' | 'purchase'
 }
 
+export interface DashboardTopProduct {
+  product_id: string
+  product_name: string
+  quantity_sold: number
+  primary_image_url: string | null
+}
+
+export interface DashboardLowStockProduct {
+  product_id: string
+  product_name: string
+  available_quantity: number
+  min_stock_level: number
+  primary_image_url: string | null
+}
+
+export interface DashboardPaymentMethod {
+  method_code: 'cash' | 'upi' | 'card' | 'bank_transfer'
+  method_name: string
+  amount: number
+}
+
 export interface DashboardData {
   from_date: string
   to_date: string
   summary: DashboardSummary
   sales_series: DashboardSalesPoint[]
   recent_transactions: DashboardTransaction[]
+  top_products: DashboardTopProduct[]
+  low_stock_products: DashboardLowStockProduct[]
+  payment_methods: DashboardPaymentMethod[]
 }
 
 export const dashboardApi = {

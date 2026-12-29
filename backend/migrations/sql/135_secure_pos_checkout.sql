@@ -363,6 +363,8 @@ $function$;
 GRANT SELECT ON public.payment_methods, public.sales, public.customers,
     public.parties, public.businesses, public.business_users
     TO nokshighor_sale_payment_writer;
+GRANT UPDATE (credit_limit, credit_days)
+    ON public.customers TO nokshighor_sale_payment_writer;
 GRANT INSERT ON public.payments, public.sale_payment_allocations, public.parties,
     public.pos_walk_in_parties TO nokshighor_sale_payment_writer;
 GRANT UPDATE (paid_amount, payment_status, updated_at, updated_by)

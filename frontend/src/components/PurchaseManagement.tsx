@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { ArrowLeft, FilePlus2, Plus, Printer, Save, ShoppingCart, Trash2, X } from 'lucide-react'
+import { ArrowLeft, FilePlus2, Plus, Printer, Save, Search, ShoppingCart, Trash2, X } from 'lucide-react'
 import {
   purchasesApi,
   type Purchase,
@@ -423,12 +423,12 @@ export default function PurchaseManagement({
     <section className="purchase-page">
       <header className="purchase-heading">
         <div>
-          <span className="purchase-eyebrow">{label('PROCUREMENT', 'ক্রয় ব্যবস্থাপনা')}</span>
+          <span className="purchase-eyebrow">{label('BUSINESS DIRECTORY', 'ব্যবসার ডিরেক্টরি')}</span>
           <h1><ShoppingCart size={25} />{label('Purchase Management', 'ক্রয় ব্যবস্থাপনা')}</h1>
           <p>
             {label(
-              'Record supplier purchases by branch. Posted receipts create FIFO cost layers for sales.',
-              'শাখাভিত্তিক সরবরাহকারী ক্রয় নথিভুক্ত করুন। পোস্ট করা ক্রয় FIFO স্টক লেয়ার তৈরি করবে।',
+              'Manage purchase records, supplier invoices, stock receipts, and branch transactions.',
+              'সরবরাহকারী ক্রয়, চালান, স্টক রসিদ ও শাখাভিত্তিক লেনদেন পরিচালনা করুন।',
             )}
           </p>
         </div>
@@ -449,12 +449,15 @@ export default function PurchaseManagement({
               <h2>{label('Purchase history', 'ক্রয়ের ইতিহাস')}</h2>
               <p>{label(`${purchases.length} recent records`, `সাম্প্রতিক ${purchases.length}টি নথি`)}</p>
             </div>
-            <input
-              type="search"
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-              placeholder={label('Search supplier, invoice or branch', 'সরবরাহকারী, চালান বা শাখা খুঁজুন')}
-            />
+            <label className="purchase-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder={label('Search purchases', 'ক্রয় খুঁজুন')}
+              />
+            </label>
           </div>
           {loading ? (
             <div className="purchase-empty">{label('Loading purchases…', 'ক্রয় লোড হচ্ছে…')}</div>

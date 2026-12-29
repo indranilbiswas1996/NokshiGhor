@@ -44,6 +44,7 @@ export const authApi = {
     const response = await apiClient.post<{ message: string }>(
       '/auth/password/forgot',
       { email },
+      { timeout: 30000 },
     )
     return response.data
   },

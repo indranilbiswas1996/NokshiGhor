@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { Check, ImagePlus, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
+import { Check, Grid3X3, ImagePlus, List, Package, Pencil, Plus, Power, QrCode, Save, Search, Trash2, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { inventoryApi, type ProductStockTransaction } from '../api/inventory'
 import { productsApi, type BusinessProduct, type ProductImage, type ProductPayload, type ProductUnitOption } from '../api/products'
@@ -198,6 +198,7 @@ export default function ProductsManagement({
     error: string
   } | null>(null)
   const [selectedProduct, setSelectedProduct] = useState<BusinessProduct | null>(null)
+  const [selectedQrProduct, setSelectedQrProduct] = useState<BusinessProduct | null>(null)
   const [productImages, setProductImages] = useState<ProductImage[]>([])
   const [completedImageRequestKey, setCompletedImageRequestKey] = useState('')
   const [imageRefreshKey, setImageRefreshKey] = useState(0)
@@ -214,6 +215,7 @@ export default function ProductsManagement({
   const [selectedTaxVersionId, setSelectedTaxVersionId] = useState<string | null>(null)
   const [productFormOpen, setProductFormOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
+  const [productsView, setProductsView] = useState<'table' | 'card'>('card')
   const [categoryFilterId, setCategoryFilterId] = useState('')
   const [subcategoryFilterId, setSubcategoryFilterId] = useState('')
   const [stockTaxFilter, setStockTaxFilter] = useState<StockTaxFilter>('all')
@@ -1204,7 +1206,8 @@ export default function ProductsManagement({
     <section className="products-page">
       <header className="products-heading">
         <div>
-          <h1>{bengali ? 'পণ্য' : 'Products'}</h1>
+          <span className="products-eyebrow">{bengali ? 'পণ্য ক্যাটালগ' : 'PRODUCT CATALOG'}</span>
+          <h1><Package size={22} />{bengali ? 'পণ্য' : 'Products'}</h1>
           <p>
             {bengali
               ? 'ব্যবসার পণ্য ক্যাটালগ পরিচালনা করুন। স্টক শাখাভিত্তিকভাবে সংরক্ষিত হয়।'
@@ -1218,12 +1221,6 @@ export default function ProductsManagement({
           </button>
         )}
       </header>
-
-      <div className="products-info">
-        {bengali
-          ? 'পুনরুদ্ধারযোগ্য বা অ-পুনরুদ্ধারযোগ্য কর অনুযায়ী অবশিষ্ট ক্রয় স্টক ফিল্টার করুন। পুরোনো ক্রয় ও অন্য স্টকের কর শ্রেণি জানা না থাকলে তা “সব স্টক”-এ অজানা হিসেবে দেখানো হয়।'
-          : 'Filter remaining purchase stock by tax treatment. Older purchases and other stock without a saved treatment are marked unknown under All.'}
-      </div>
 
       {error && <div className="products-alert error" role="alert">{error}</div>}
       {notice && <div className="products-alert success" role="status">{notice}</div>}
@@ -1562,6 +1559,31 @@ export default function ProductsManagement({
         </div>
       )}
 
+      {selectedQrProduct?.manufacturer_qr && (
+        <div
+          className="products-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSelectedQrProduct(null)
+          }}
+        >
+          <section className="products-qr-modal" role="dialog" aria-modal="true" aria-labelledby="product-qr-title">
+            <header className="products-qr-modal-header">
+              <div>
+                <h2 id="product-qr-title">{bengali ? 'পণ্যের QR কোড' : 'Product QR code'}</h2>
+                <p>{selectedQrProduct.product_name}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedQrProduct(null)} aria-label={bengali ? 'বন্ধ করুন' : 'Close'}>
+                <X size={16} />
+              </button>
+            </header>
+            <div className="products-qr-modal-body">
+              <QRCodeSVG value={selectedQrProduct.manufacturer_qr} size={220} level="M" includeMargin />
+              <code>{selectedQrProduct.manufacturer_qr}</code>
+            </div>
+          </section>
+        </div>
+      )}
+
       <section className="products-card">
         <div className="products-card-heading">
           <div>
@@ -1611,6 +1633,28 @@ export default function ProductsManagement({
               <option key={subcategory.id} value={subcategory.id}>{subcategory.subcategory_name}</option>
             ))}
           </select>
+          <div className="products-view-toggle" aria-label={bengali ? 'পণ্য ভিউ' : 'Products view'}>
+            <button
+              type="button"
+              className={productsView === 'table' ? 'active' : ''}
+              onClick={() => setProductsView('table')}
+              aria-label={bengali ? 'লাইন ভিউ' : 'Line view'}
+              aria-pressed={productsView === 'table'}
+              title={bengali ? 'লাইন ভিউ' : 'Line view'}
+            >
+              <List size={15} />
+            </button>
+            <button
+              type="button"
+              className={productsView === 'card' ? 'active' : ''}
+              onClick={() => setProductsView('card')}
+              aria-label={bengali ? 'কার্ড ভিউ' : 'Card view'}
+              aria-pressed={productsView === 'card'}
+              title={bengali ? 'কার্ড ভিউ' : 'Card view'}
+            >
+              <Grid3X3 size={15} />
+            </button>
+          </div>
           <select
             value={stockTaxFilter}
             disabled={!stockCalculationsByProduct}
@@ -1636,6 +1680,89 @@ export default function ProductsManagement({
             {hasCatalogFilters
               ? (bengali ? 'কোনো পণ্য পাওয়া যায়নি।' : 'No products match your search.')
               : (bengali ? 'এখনও কোনো পণ্য যোগ করা হয়নি।' : 'No products have been added yet.')}
+          </div>
+        ) : productsView === 'card' ? (
+          <div className="products-card-grid">
+            {visibleProducts.map((product) => {
+              const stockCalculation = stockCalculationsByProduct?.get(product.id)
+              const availableQuantity = stockQuantityForFilter(stockCalculation, stockTaxFilter)
+              return (
+                <article className="products-grid-card" key={product.id}>
+                  <div className="products-grid-image-wrap">
+                    <button
+                    type="button"
+                    className="products-grid-image"
+                    onClick={() => {
+                      if (product.track_inventory && stockCalculationsByProduct) void openStockCalculation(product.id)
+                    }}
+                    aria-label={bengali ? `${product.product_name} এর স্টক হিসাব দেখুন` : `View ${product.product_name} stock calculation`}
+                  >
+                    {product.primary_image_url ? (
+                      <img src={product.primary_image_url} alt={product.product_name} loading="lazy" />
+                    ) : (
+                      <Package size={28} />
+                    )}
+                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="products-grid-edit-button"
+                        title={bengali ? 'পণ্য সম্পাদনা' : 'Edit product'}
+                        aria-label={`${bengali ? 'সম্পাদনা' : 'Edit'} ${product.product_name}`}
+                        onClick={() => {
+                          setProductQrScannerOpen(false)
+                          setProductQrError('')
+                          setEditingProductId(product.id)
+                          setSelectedTaxVersionId(null)
+                          setForm(toForm(product))
+                          setError('')
+                          setNotice('')
+                          setProductFormOpen(true)
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="products-grid-card-body">
+                    <div className="products-grid-heading">
+                      <div>
+                        <strong>{product.product_name}</strong>
+                        <span>{product.sku || '—'}</span>
+                      </div>
+                      <span className={`products-grid-status ${product.is_active ? 'active' : 'inactive'}`}>
+                        {product.is_active
+                          ? (bengali ? 'সক্রিয়' : 'Active')
+                          : (bengali ? 'নিষ্ক্রিয়' : 'Inactive')}
+                      </span>
+                    </div>
+                    <div className="products-grid-meta">
+                      <span>{categoryNames.get(product.catalog_category_id ?? '') || '—'}</span>
+                      <span>{product.unit_symbol}</span>
+                    </div>
+                    <div className="products-grid-details">
+                      <div><span>{bengali ? 'ব্র্যান্ড / মডেল' : 'Brand / Model'}</span><strong>{[product.brand, product.model].filter(Boolean).join(' · ') || '—'}</strong></div>
+                      <div><span>{bengali ? 'সাব-ক্যাটাগরি' : 'Sub-category'}</span><strong>{subcategoryNames.get(product.catalog_subcategory_id ?? '') || '—'}</strong></div>
+                      <div><span>{bengali ? 'একক' : 'Unit'}</span><strong>{product.unit_symbol}</strong></div>
+                      <div><span>{bengali ? 'বর্তমান মজুত' : 'Current stock'}</span><strong>{product.track_inventory && stockCalculation ? (availableQuantity <= 0 ? (bengali ? 'স্টক শেষ' : 'Out of stock') : formatStockQuantity(availableQuantity, product.unit_symbol, product.decimal_places)) : '—'}</strong></div>
+                      <div><span>{bengali ? 'প্রত্যাশিত ক্রয় মূল্য' : 'Expected purchase'}</span><strong>{currency(stockCalculation?.totalEstimatedValue ?? 0)}</strong></div>
+                      <div><span>{bengali ? 'গড় ক্রয় মূল্য' : 'Avg. purchase'}</span><strong>{currency(stockCalculation?.averageUnitPrice ?? 0)}</strong></div>
+                      <div><span>{bengali ? 'বিক্রয় মূল্য' : 'Selling price'}</span><strong>{currency(product.selling_price)}</strong></div>
+                      <div>
+                        <span>{bengali ? 'ছবি / QR' : 'Images / QR'}</span>
+                        <button
+                          type="button"
+                          className="products-grid-qr-button"
+                          onClick={() => openProductMedia(product)}
+                        >
+                          <QrCode size={13} /> {bengali ? 'দেখুন' : 'View'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
           </div>
         ) : (
           <div className="products-table-wrap">

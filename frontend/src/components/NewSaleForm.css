@@ -8,6 +8,7 @@
   --pos-red: #bd4646;
   --pos-red-soft: #fff0ef;
   width: 100%;
+  min-height: calc(100vh - 72px);
   color: var(--pos-ink);
 }
 
@@ -16,6 +17,7 @@
   max-width: none;
   min-width: 0;
   margin: 0;
+  min-height: calc(100vh - 72px);
   padding: 22px 24px 28px;
   box-sizing: border-box;
 }
@@ -28,16 +30,14 @@
   margin-bottom: 20px;
   padding: 20px 24px;
   border-radius: 15px;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
   background:
-    linear-gradient(100deg, rgb(25 18 42 / 35%), rgb(25 18 42 / 13%)),
-    linear-gradient(
-      115deg,
-      #4f5bd5 0%,
-      #8134af 27%,
-      #dd2a7b 56%,
-      #f77737 80%,
-      #feda75 100%
-  );
+    linear-gradient(135deg, transparent 0 11%, color-mix(in srgb, var(--accent, var(--theme-primary, #ec008c)) 72%, white) 11% 14%, transparent 14%) left top / 32% 70% no-repeat,
+    linear-gradient(315deg, transparent 0 14%, color-mix(in srgb, var(--accent, var(--theme-primary, #ed008d)) 72%, white) 14% 17%, transparent 17%) right bottom / 30% 70% no-repeat,
+    linear-gradient(135deg, transparent 0 62%, color-mix(in srgb, var(--accent, var(--theme-primary, #ec008c)) 10%, transparent) 62% 64%, transparent 64%) left bottom / 40% 100% no-repeat,
+    linear-gradient(90deg, #ffffff 0%, color-mix(in srgb, var(--accent, var(--theme-primary, #ec1a93)) 8%, white) 33%, color-mix(in srgb, var(--accent, var(--theme-primary, #ec1a93)) 32%, white) 55%, color-mix(in srgb, var(--accent, var(--theme-primary, #ec1a93)) 82%, white) 100%);
   color: #fff;
   box-shadow: 0 9px 24px rgb(18 47 37 / 12%);
 }
@@ -59,19 +59,19 @@
   height: 43px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--pos-green) 38%, transparent);
+  border: 1px solid rgb(236 0 140 / 18%);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--pos-green) 34%, transparent);
-  color: color-mix(in srgb, var(--pos-green) 32%, white);
+  background: rgb(255 255 255 / 76%);
+  color: #c40078;
 }
-.pos-heading h1 { margin: 0; color: #fff; font-size: 20px; font-weight: 750; letter-spacing: -.35px; }
-.pos-heading p { margin: 5px 0 0; color: #bdd0c8; font-size: 12px; }
+.pos-heading h1 { margin: 0; color: #5d183f; font-size: 20px; font-weight: 750; letter-spacing: -.35px; }
+.pos-heading p { margin: 5px 0 0; color: #7a4868; font-size: 12px; }
 .pos-header-actions { flex: 0 0 auto; gap: 18px; }
 .pos-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: #d4e7dd;
+  color: #7a4868;
   font-size: 11px;
   font-weight: 650;
 }
@@ -83,17 +83,17 @@
   justify-content: center;
   gap: 7px;
   padding: 0 12px;
-  border: 1px solid rgb(222 241 231 / 27%);
+  border: 1px solid rgb(236 0 140 / 18%);
   border-radius: 8px;
-  background: rgb(255 255 255 / 7%);
-  color: #eef6f1;
+  background: rgb(255 255 255 / 82%);
+  color: #7a4868;
   font: inherit;
   font-size: 11px;
   font-weight: 650;
   cursor: pointer;
   transition: background .15s ease, border-color .15s ease;
 }
-.pos-back-button:hover { border-color: rgb(222 241 231 / 48%); background: rgb(255 255 255 / 13%); }
+ .pos-back-button:hover { border-color: rgb(236 0 140 / 32%); background: #fff; color: #c40078; }
 .pos-alert {
   margin: 0 0 16px;
   padding: 11px 14px;
@@ -133,6 +133,8 @@
 .pos-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(340px, .9fr);
+  width: 100%;
+  min-height: calc(100vh - 150px);
   align-items: start;
   gap: 19px;
 }
@@ -413,7 +415,13 @@
 .pos-empty-cart small { color: #8c9993; font-size: 9px; }
 .pos-cart-item { min-width: 0; padding: 10px; border: 1px solid #e6ede9; border-radius: 9px; background: #fff; }
 .pos-cart-item-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.pos-cart-item-icon { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border-radius: 8px; background: var(--pos-green-soft); color: var(--pos-green-dark); }
+.pos-cart-item-icon { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 8px; background: var(--pos-green-soft); color: var(--pos-green-dark); }
+.pos-cart-item-icon .pos-product-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+}
 .pos-cart-item-heading > div { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
 .pos-cart-item-heading > div strong { overflow: hidden; color: #304239; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .pos-cart-item-heading > div small { overflow: hidden; color: #87948d; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }

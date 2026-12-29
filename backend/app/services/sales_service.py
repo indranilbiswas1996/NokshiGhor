@@ -288,9 +288,12 @@ def checkout_sale(
         logger.exception("POS checkout failed")
         original_error = getattr(exc, "orig", None)
         if getattr(original_error, "sqlstate", None) == "P0001":
+            pg_error = getattr(original_error, "pgerror", None)
+            detail = pg_error or "Checkout could not be completed. Check stock, payment amount, and customer eligibility."
+            detail = detail.replace("CONTEXT:", "").strip()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Checkout could not be completed. Check stock, payment amount, and customer eligibility.",
+                detail=detail,
             ) from exc
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -350,6 +353,7 @@ def get_sale_details(
 
     except SQLAlchemyError as exc:
         db.rollback()
+        logger.exception("Unable to retrieve sales details")
         if (
             branch_id is not None
             and getattr(getattr(exc, "orig", None), "sqlstate", None) == "P0001"

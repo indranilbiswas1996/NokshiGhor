@@ -1,0 +1,149 @@
+BEGIN;
+
+GRANT SELECT (
+    business_id, id, payment_method_id, payment_direction,
+    payment_status, payment_date, posted_at, deleted_at
+)
+    ON public.payments TO nokshighor_dashboard_reader;
+GRANT SELECT (business_id, id, method_code, method_name)
+    ON public.payment_methods TO nokshighor_dashboard_reader;
+GRANT SELECT (business_id, payment_id, sale_id, allocated_amount, deleted_at)
+    ON public.sale_payment_allocations TO nokshighor_dashboard_reader;
+
+CREATE OR REPLACE FUNCTION public.fn_get_dashboard_payment_methods(
+    p_user_id UUID,
+    p_business_id UUID,
+    p_from_date DATE,
+    p_to_date DATE,
+    p_branch_id UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+    v_payment_methods JSONB;
+BEGIN
+    IF p_user_id IS NULL
+       OR p_business_id IS NULL
+       OR p_from_date IS NULL
+       OR p_to_date IS NULL
+       OR p_from_date > p_to_date THEN
+        RAISE EXCEPTION 'Valid dashboard date range and business are required'
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public.businesses b
+        WHERE b.id = p_business_id
+          AND b.status = 'active'
+          AND b.deleted_at IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Active business is required'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF NOT public.fn_is_super_admin(p_user_id)
+       AND NOT EXISTS (
+            SELECT 1
+            FROM public.business_users bu
+            WHERE bu.user_id = p_user_id
+              AND bu.business_id = p_business_id
+              AND bu.status = 'active'
+       ) THEN
+        RAISE EXCEPTION 'Active business membership required'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF p_branch_id IS NOT NULL AND NOT public.fn_is_super_admin(p_user_id) THEN
+        PERFORM public.fn_validate_branch_context(
+            p_business_id, p_user_id, p_branch_id, NULL
+        );
+    ELSIF p_branch_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1
+        FROM public.branches br
+        WHERE br.id = p_branch_id
+          AND br.business_id = p_business_id
+          AND br.is_active
+    ) THEN
+        RAISE EXCEPTION 'Active branch not found'
+            USING ERRCODE = '42501';
+    END IF;
+
+    WITH expected_methods(method_code, default_name, display_order) AS (
+        VALUES
+            ('cash'::TEXT, 'Cash'::TEXT, 1),
+            ('upi'::TEXT, 'UPI'::TEXT, 2),
+            ('card'::TEXT, 'Card'::TEXT, 3),
+            ('bank_transfer'::TEXT, 'Bank transfer'::TEXT, 4)
+    ),
+    received AS (
+        SELECT
+            pm.method_code,
+            SUM(spa.allocated_amount) AS amount
+        FROM public.payments pay
+        JOIN public.payment_methods pm
+          ON pm.business_id = pay.business_id
+         AND pm.id = pay.payment_method_id
+        JOIN public.sale_payment_allocations spa
+          ON spa.business_id = pay.business_id
+         AND spa.payment_id = pay.id
+         AND spa.deleted_at IS NULL
+        JOIN public.sales s
+          ON s.business_id = spa.business_id
+         AND s.id = spa.sale_id
+        WHERE pay.business_id = p_business_id
+          AND pay.payment_direction = 'in'
+          AND pay.payment_status = 'posted'
+          AND pay.posted_at IS NOT NULL
+          AND pay.deleted_at IS NULL
+          AND pay.payment_date BETWEEN p_from_date AND p_to_date
+          AND s.sale_status IN ('posted', 'partially_returned', 'returned')
+          AND s.posted_at IS NOT NULL
+          AND s.deleted_at IS NULL
+          AND (
+              p_branch_id IS NULL
+              OR EXISTS (
+                  SELECT 1
+                  FROM public.warehouses w
+                  WHERE w.id = s.warehouse_id
+                    AND w.business_id = s.business_id
+                    AND w.branch_id = p_branch_id
+              )
+          )
+        GROUP BY pm.method_code
+    )
+    SELECT COALESCE(
+        jsonb_agg(
+            jsonb_build_object(
+                'method_code', methods.method_code,
+                'method_name', COALESCE(pm.method_name, methods.default_name),
+                'amount', COALESCE(received.amount, 0)
+            )
+            ORDER BY methods.display_order
+        ),
+        '[]'::JSONB
+    )
+    INTO v_payment_methods
+    FROM expected_methods methods
+    LEFT JOIN public.payment_methods pm
+      ON pm.business_id = p_business_id
+     AND pm.method_code = methods.method_code
+    LEFT JOIN received
+      ON received.method_code = methods.method_code;
+
+    RETURN v_payment_methods;
+END;
+$function$;
+
+ALTER FUNCTION public.fn_get_dashboard_payment_methods(UUID, UUID, DATE, DATE, UUID)
+    OWNER TO nokshighor_dashboard_reader;
+REVOKE ALL ON FUNCTION public.fn_get_dashboard_payment_methods(UUID, UUID, DATE, DATE, UUID)
+    FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fn_get_dashboard_payment_methods(UUID, UUID, DATE, DATE, UUID)
+    TO nokshighor_app;
+
+COMMIT;

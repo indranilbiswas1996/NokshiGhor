@@ -26,7 +26,7 @@ def send_password_reset_email(to_email: str, reset_url: str) -> None:
     )
 
     try:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20) as server:
             if settings.SMTP_USE_STARTTLS:
                 server.starttls()
             if settings.SMTP_USERNAME and settings.SMTP_PASSWORD:

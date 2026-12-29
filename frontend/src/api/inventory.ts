@@ -7,6 +7,7 @@ export interface InventoryItem {
   branch_id: string
   branch_name: string
   product_name: string
+  primary_image_url: string | null
   is_active: boolean
   sku: string | null
   barcode: string | null

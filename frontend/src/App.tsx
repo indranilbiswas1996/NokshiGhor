@@ -1,6 +1,7 @@
 import { authApi } from './api/auth'
 import { SESSION_EXPIRED_EVENT } from './api/client'
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import {
   LayoutDashboard, Package, Boxes, ShoppingCart, ShoppingBag,
   Wallet, BriefcaseBusiness, ReceiptText, Users, GitBranch, Settings,
@@ -37,6 +38,7 @@ import { dashboardApi, type DashboardData } from './api/dashboard'
 import { getDashboardDatePreset, type DashboardDateRange } from './utils/dashboardDate'
 import AccountsManagement from './components/AccountsManagement'
 import ProfilePage from './components/ProfilePage'
+import CustomersManagement from './components/CustomersManagement'
 const navigation = [
   { title: 'Overview', bn: 'সারসংক্ষেপ', items: [
     { label: 'Dashboard', bn: 'ড্যাশবোর্ড', icon: LayoutDashboard },
@@ -70,6 +72,7 @@ const themes = [
   { name: 'Lavender', color: '#9A8BB5', sidebar: '#413750' },
   { name: 'Warm Amber', color: '#C49B68', sidebar: '#493B2C' },
   { name: 'Classic Maroon', color: '#824B52', sidebar: '#38252D' },
+  { name: 'Plum Shade', color: '#A05490', sidebar: '#40283D' },
 ]
 interface BrandSettings {
   softwareName: string
@@ -110,6 +113,50 @@ function formatCurrency(value: number): string {
   })}`
 }
 
+function AnimatedCurrency({ value }: { value: number }) {
+  const [displayValue, setDisplayValue] = useState(0)
+  const currentValueRef = useRef(0)
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      currentValueRef.current = value
+      setDisplayValue(value)
+      return
+    }
+
+    const startValue = currentValueRef.current
+    const startTime = performance.now()
+    const duration = 850
+    let frameId = 0
+
+    const animate = (now: number) => {
+      const progress = Math.min((now - startTime) / duration, 1)
+      const easedProgress = 1 - (1 - progress) ** 3
+      const nextValue = startValue + (value - startValue) * easedProgress
+      currentValueRef.current = nextValue
+      setDisplayValue(nextValue)
+
+      if (progress < 1) frameId = window.requestAnimationFrame(animate)
+      else currentValueRef.current = value
+    }
+
+    frameId = window.requestAnimationFrame(animate)
+    return () => window.cancelAnimationFrame(frameId)
+  }, [value])
+
+  const [wholeRupees, paise] = displayValue.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).split('.')
+
+  return (
+    <span className="dashboard-animated-metric" aria-label={formatCurrency(value)} aria-live="off">
+      <span className="dashboard-amount-whole">₹ {wholeRupees}</span>
+      <span className="dashboard-amount-decimal">.{paise}</span>
+    </span>
+  )
+}
+
 function formatCompactCurrency(value: number): string {
   const amount = Number(value) || 0
   const absoluteAmount = Math.abs(amount)
@@ -124,6 +171,23 @@ function formatDashboardDate(value: string, bengali: boolean): string {
     bengali ? 'bn-BD' : 'en-GB',
     { day: 'numeric', month: 'short', year: 'numeric' },
   )
+}
+
+function formatHeaderDateTime(value: Date, bengali: boolean) {
+  const locale = bengali ? 'bn-BD' : 'en-GB'
+  const date = value.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+  const time = value.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  })
+
+  return { date, time }
 }
 
 function formatBusinessType(value: string): string {
@@ -141,10 +205,13 @@ function formatBusinessType(value: string): string {
 
 function App() {
   const [collapsed, setCollapsed] = useState(false)
+  const [sidebarTooltip, setSidebarTooltip] = useState<{ label: string; top: number; left: number } | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [language, setLanguage] = useState<'en' | 'bn'>('en')
+  const [currentTime, setCurrentTime] = useState(() => new Date())
   const [activePage, setActivePage] = useState('Dashboard')
   const [isCreatingSale, setIsCreatingSale] = useState(false)
+  const [hoveredPaymentMethodCode, setHoveredPaymentMethodCode] = useState<string | null>(null)
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null)
   const [salesRefreshKey, setSalesRefreshKey] = useState(0)
   const [showSuperAdminBeforeBusiness, setShowSuperAdminBeforeBusiness] = useState(false)
@@ -152,6 +219,41 @@ function App() {
   const [branchSelectionRequired, setBranchSelectionRequired] = useState(false)
 
   const bengali = language === 'bn'
+  const showSidebarTooltip = (label: string, button: HTMLButtonElement) => {
+    if (!collapsed || window.innerWidth <= 760) {
+      setSidebarTooltip(null)
+      return
+    }
+
+    const iconBounds = button.querySelector('svg')?.getBoundingClientRect()
+    const bounds = iconBounds ?? button.getBoundingClientRect()
+    setSidebarTooltip({
+      label,
+      top: bounds.top + bounds.height / 2,
+      left: bounds.right + 8,
+    })
+  }
+
+  useEffect(() => {
+    if (!collapsed) setSidebarTooltip(null)
+  }, [collapsed])
+
+  const dashboardSubtitles = bengali
+    ? [
+        'নির্বাচিত সময়ের বিক্রয়, স্টক ও লাভের লাইভ বিবরণ এখানে দেখুন।',
+        'আজকের রাজস্ব, ইনভেন্টরি সতর্কতা ও নিট মার্জিন লাইভ ট্র্যাক করুন।',
+        'প্রতিটি বিক্রয়, পুনঃস্টক ও অর্জিত প্রতিটি টাকাই দেখুন এক নজরে।',
+        'কম স্টক, দ্রুত বিক্রি ও দৈনিক নগদ প্রবাহ আগে থেকেই বুঝুন।',
+        'স্পষ্ট হিসাব, স্মার্ট পুনঃস্টক ও ধারাবাহিক ব্যবসায়িক প্রবৃদ্ধি।',
+      ]
+    : [
+        'Your live snapshot of sales, stock, and profit for this period.',
+        'Track today’s revenue, inventory alerts, and net margins in real time.',
+        'Every sale, restock, and rupee earned—updated at a glance.',
+        'Stay ahead of low stock, fast movers, and daily cash flow.',
+        'Clear numbers, smarter restocks, and steady business growth.',
+      ]
+  const [dashboardSubtitleIndex, setDashboardSubtitleIndex] = useState(0)
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('nokshighor-theme') || '#A8797D'
   })
@@ -160,7 +262,9 @@ function App() {
   const [themePanelOpen, setThemePanelOpen] = useState(false)
   const themeControlRef = useRef<HTMLDivElement>(null)
   const branchSwitchRef = useRef<HTMLDivElement>(null)
+  const branchMenuRef = useRef<HTMLDivElement>(null)
   const [branchMenuOpen, setBranchMenuOpen] = useState(false)
+  const [branchMenuPosition, setBranchMenuPosition] = useState<{ top: number; left: number } | null>(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [passwordDialogMode, setPasswordDialogMode] = useState<PasswordDialogMode | null>(null)
   const [passwordResetToken, setPasswordResetToken] = useState<string | null>(
@@ -177,9 +281,10 @@ function App() {
         setThemePanelOpen(false)
       }
 
+      const target = event.target as Node
       if (
-        branchSwitchRef.current &&
-        !branchSwitchRef.current.contains(event.target as Node)
+        !branchSwitchRef.current?.contains(target) &&
+        !branchMenuRef.current?.contains(target)
       ) {
         setBranchMenuOpen(false)
       }
@@ -211,6 +316,17 @@ function App() {
   useEffect(() => {
     localStorage.setItem('nokshighor-theme', theme)
   }, [theme])
+  useEffect(() => {
+    const subtitleTimer = window.setInterval(() => {
+      setDashboardSubtitleIndex((current) => (current + 1) % dashboardSubtitles.length)
+    }, 2500)
+    return () => window.clearInterval(subtitleTimer)
+  }, [bengali, dashboardSubtitles.length])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [branding, setBranding] = useState<BrandSettings>(() => {
   try {
     const saved = localStorage.getItem('nokshighor-branding')
@@ -238,6 +354,39 @@ const [dashboardPeriod, setDashboardPeriod] = useState<DashboardDateRange>(
 const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
 const [dashboardLoading, setDashboardLoading] = useState(false)
 const [dashboardError, setDashboardError] = useState('')
+  const topProductsPanelRef = useRef<HTMLElement | null>(null)
+  const [topProductsAnimationKey, setTopProductsAnimationKey] = useState(0)
+  const [topProductsVisible, setTopProductsVisible] = useState(false)
+
+  useEffect(() => {
+    const panel = topProductsPanelRef.current
+    if (activePage !== 'Dashboard' || !authenticatedBusiness || !panel) {
+      setTopProductsVisible(false)
+      return
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setTopProductsAnimationKey((key) => key + 1)
+      setTopProductsVisible(true)
+      return
+    }
+
+    let wasVisible = false
+    const observer = new IntersectionObserver(([entry]) => {
+      const isVisible = entry.isIntersecting
+      if (isVisible !== wasVisible) {
+        wasVisible = isVisible
+        setTopProductsVisible(isVisible)
+        if (isVisible) setTopProductsAnimationKey((key) => key + 1)
+      }
+    }, { threshold: 0.15 })
+
+    observer.observe(panel)
+    return () => {
+      observer.disconnect()
+      setTopProductsVisible(false)
+    }
+  }, [activePage, authenticatedBusiness?.id])
 
 useEffect(() => {
   const handleSessionExpired = () => {
@@ -451,6 +600,16 @@ useEffect(() => {
   )
 }, [businessSettings])
 
+  const [sales, setSales] = useState<SaleListItem[]>([])
+  const [salesLoading, setSalesLoading] = useState(false)
+  const [salesError, setSalesError] = useState('')
+  const [salesTotal, setSalesTotal] = useState(0)
+  const [salesSearch, setSalesSearch] = useState('')
+  const [salesDateFrom, setSalesDateFrom] = useState('')
+  const [salesDateTo, setSalesDateTo] = useState('')
+  const [salesStatusFilter, setSalesStatusFilter] = useState<'all' | 'posted' | 'draft' | 'unpaid' | 'profit' | 'loss'>('all')
+  const [salesOffset, setSalesOffset] = useState(0)
+
 useEffect(() => {
   if (activePage !== 'Sales & POS' || !authenticatedBusiness) {
     return
@@ -464,8 +623,8 @@ useEffect(() => {
 
     try {
       const response = await salesApi.getSales({
-        limit: 20,
-        offset: 0,
+        limit: 10,
+        offset: salesOffset,
         branch_id: selectedBranchId === 'all' ? undefined : selectedBranchId,
       })
 
@@ -492,12 +651,7 @@ useEffect(() => {
   return () => {
     ignore = true
   }
-}, [activePage, authenticatedBusiness, salesRefreshKey, selectedBranchId])
-
-  const [sales, setSales] = useState<SaleListItem[]>([])
-  const [salesLoading, setSalesLoading] = useState(false)
-  const [salesError, setSalesError] = useState('')
-  const [salesTotal, setSalesTotal] = useState(0)
+}, [activePage, authenticatedBusiness, salesRefreshKey, salesOffset, selectedBranchId])
 
   useEffect(() => {
     if (activePage !== 'Dashboard' || !authenticatedBusiness) return
@@ -562,14 +716,16 @@ useEffect(() => {
     {
       label: bengali ? 'নির্বাচিত সময়ের বিক্রয়' : 'Sales in selected period',
       value: dashboardSummary ? formatCurrency(dashboardSummary.sales_total) : dashboardLoading ? '…' : '—',
+      amount: dashboardSummary?.sales_total ?? null,
       change: dashboardSummary?.sales_change_percent ?? null,
       icon: ShoppingBag,
-      color: 'green',
+      color: 'plum',
       note: bengali ? 'আগের সমান সময়ের তুলনায়' : 'vs previous period',
     },
     {
       label: bengali ? 'নির্বাচিত সময়ের ক্রয়' : 'Purchases in selected period',
       value: dashboardSummary ? formatCurrency(dashboardSummary.purchases_total) : dashboardLoading ? '…' : '—',
+      amount: dashboardSummary?.purchases_total ?? null,
       change: dashboardSummary?.purchases_change_percent ?? null,
       icon: ShoppingCart,
       color: 'blue',
@@ -578,6 +734,7 @@ useEffect(() => {
     {
       label: bengali ? 'বর্তমান স্টক মূল্য' : 'Current stock value',
       value: dashboardSummary ? formatCurrency(dashboardSummary.stock_value) : dashboardLoading ? '…' : '—',
+      amount: dashboardSummary?.stock_value ?? null,
       change: null,
       icon: Boxes,
       color: 'purple',
@@ -588,6 +745,7 @@ useEffect(() => {
       value: dashboardSummary?.gross_profit != null
         ? formatCurrency(dashboardSummary.gross_profit)
         : dashboardLoading ? '…' : '—',
+      amount: dashboardSummary?.gross_profit ?? null,
       change: dashboardSummary?.gross_profit_change_percent ?? null,
       icon: TrendingUp,
       color: 'orange',
@@ -600,6 +758,30 @@ useEffect(() => {
     : stats.filter((stat) => !('profitOnly' in stat && stat.profitOnly))
   const salesSeries = dashboardData?.sales_series ?? []
   const maxSalesAmount = Math.max(...salesSeries.map((point) => point.amount), 0)
+  const topProducts = dashboardData?.top_products ?? []
+  const lowStockProducts = dashboardData?.low_stock_products ?? []
+  const maxTopProductQuantity = Math.max(...topProducts.map((product) => product.quantity_sold), 0)
+  const paymentMethods = dashboardData?.payment_methods ?? []
+  const paymentTotal = paymentMethods.reduce((total, method) => total + method.amount, 0)
+  const hoveredPaymentMethod = paymentMethods.find(
+    (method) => method.method_code === hoveredPaymentMethodCode,
+  )
+  const paymentRingCircumference = 2 * Math.PI * 47
+  let paymentRingOffset = 0
+  const paymentRingSegments = paymentMethods.map((method) => {
+    const length = paymentTotal > 0
+      ? method.amount / paymentTotal * paymentRingCircumference
+      : 0
+    const segment = { ...method, length, offset: paymentRingOffset }
+    paymentRingOffset += length
+    return segment
+  })
+  const paymentMethodColors: Record<string, string> = {
+    cash: '#159675',
+    upi: '#688bd1',
+    card: '#d58a43',
+    bank_transfer: '#a05490',
+  }
   const salesLabelInterval = Math.max(1, Math.ceil(salesSeries.length / 8))
   const profileInitials = (authenticatedUser?.full_name || 'OW')
     .trim()
@@ -640,6 +822,30 @@ useEffect(() => {
     .includes(authenticatedBusiness?.role_name.trim().toLowerCase() ?? '')
   const canManageBranding = authenticatedUser?.is_super_admin === true
   const canEditBusinessInformation = isSuperAdmin || isBusinessOwner
+  const normalizedSalesSearch = salesSearch.trim().toLowerCase()
+  const filteredSales = sales.filter((sale) => {
+    const matchesSearch = !normalizedSalesSearch
+      || sale.customer_name_snapshot?.toLowerCase().includes(normalizedSalesSearch)
+      || sale.customer_phone_snapshot?.toLowerCase().includes(normalizedSalesSearch)
+      || sale.sale_number?.toLowerCase().includes(normalizedSalesSearch)
+
+    const saleDate = sale.sale_date?.slice(0, 10)
+    const matchesDateFrom = !salesDateFrom || !saleDate || saleDate >= salesDateFrom
+    const matchesDateTo = !salesDateTo || !saleDate || saleDate <= salesDateTo
+
+    const profit = Number(sale.gross_profit ?? 0)
+    const matchesStatus = salesStatusFilter === 'all'
+      || (salesStatusFilter === 'posted' && sale.sale_status?.toLowerCase() === 'posted')
+      || (salesStatusFilter === 'draft' && sale.sale_status?.toLowerCase() === 'draft')
+      || (salesStatusFilter === 'unpaid' && sale.payment_status?.toLowerCase() !== 'paid')
+      || (salesStatusFilter === 'profit' && profit > 0)
+      || (salesStatusFilter === 'loss' && profit < 0)
+
+    return matchesSearch && matchesDateFrom && matchesDateTo && matchesStatus
+  })
+  const filteredSalesProfit = filteredSales.reduce((total, sale) => {
+    return total + Number(sale.gross_profit ?? 0)
+  }, 0)
 if (passwordResetToken) {
   return (
     <PasswordResetPage
@@ -690,6 +896,65 @@ if (!authenticatedBusiness) {
     />
   )
 }
+  const branchMenu = branchMenuOpen ? (
+    <div
+      ref={branchMenuRef}
+      className={collapsed && window.innerWidth > 760
+        ? 'branch-switch-menu branch-switch-menu-popout'
+        : 'branch-switch-menu'}
+      role="menu"
+      aria-label="Select branch or business"
+      style={{
+        '--branch-menu-top': `${branchMenuPosition?.top ?? 22}px`,
+        '--branch-menu-left': `${branchMenuPosition?.left ?? 86}px`,
+        '--accent': theme,
+      } as CSSProperties}
+    >
+      <button
+        type="button"
+        role="menuitemradio"
+        aria-checked={selectedBranchId === 'all'}
+        className={selectedBranchId === 'all' ? 'selected' : ''}
+        onClick={() => {
+          setSelectedBranchId('all')
+          setBranchMenuOpen(false)
+          setMobileOpen(false)
+        }}
+      >
+        All Branches
+      </button>
+      {accessibleBranches.map((branch) => (
+        <button
+          key={branch.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={selectedBranchId === branch.id}
+          className={selectedBranchId === branch.id ? 'selected' : ''}
+          onClick={() => {
+            setSelectedBranchId(branch.id)
+            setBranchMenuOpen(false)
+            setMobileOpen(false)
+          }}
+        >
+          <span className="branch-switch-name">{branch.branch_name}</span>
+          <span
+            className={`branch-switch-status ${branch.is_active ? 'active' : 'inactive'}`}
+          >
+            {branch.is_active ? 'Active' : 'Inactive'}
+          </span>
+        </button>
+      ))}
+      {!branchListLoading && accessibleBranches.length === 0 && (
+        <span className="branch-switch-empty">No accessible branches</span>
+      )}
+      {businessListError && (
+        <span className="branch-switch-empty" role="alert">
+          {businessListError}
+        </span>
+      )}
+    </div>
+  ) : null
+
   return (
     <div
       className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}
@@ -714,7 +979,20 @@ if (!authenticatedBusiness) {
           <button
             type="button"
             className="business-switch"
-            onClick={() => setBranchMenuOpen((open) => !open)}
+            onClick={(event) => {
+              const open = !branchMenuOpen
+              if (open && collapsed && window.innerWidth > 760) {
+                const buttonBounds = event.currentTarget.getBoundingClientRect()
+                const sidebarRight = event.currentTarget.closest('.sidebar')
+                  ?.getBoundingClientRect().right ?? buttonBounds.right
+                const menuWidth = Math.min(235, Math.max(0, window.innerWidth - 16))
+                setBranchMenuPosition({
+                  top: buttonBounds.top + 8,
+                  left: Math.max(8, Math.min(sidebarRight + 8, window.innerWidth - menuWidth - 8)),
+                })
+              }
+              setBranchMenuOpen(open)
+            }}
             aria-label="Choose business branch"
             aria-haspopup="menu"
             aria-expanded={branchMenuOpen}
@@ -731,52 +1009,7 @@ if (!authenticatedBusiness) {
             </div>
             <ChevronDown size={16} />
           </button>
-          {branchMenuOpen && (
-            <div className="branch-switch-menu" role="menu" aria-label="Select branch or business">
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={selectedBranchId === 'all'}
-                className={selectedBranchId === 'all' ? 'selected' : ''}
-                onClick={() => {
-                  setSelectedBranchId('all')
-                  setBranchMenuOpen(false)
-                  setMobileOpen(false)
-                }}
-              >
-                All Branches
-              </button>
-              {accessibleBranches.map((branch) => (
-                <button
-                  key={branch.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selectedBranchId === branch.id}
-                  className={selectedBranchId === branch.id ? 'selected' : ''}
-                  onClick={() => {
-                    setSelectedBranchId(branch.id)
-                    setBranchMenuOpen(false)
-                    setMobileOpen(false)
-                  }}
-                >
-                  <span className="branch-switch-name">{branch.branch_name}</span>
-                  <span
-                    className={`branch-switch-status ${branch.is_active ? 'active' : 'inactive'}`}
-                  >
-                    {branch.is_active ? 'Active' : 'Inactive'}
-                  </span>
-                </button>
-              ))}
-              {!branchListLoading && accessibleBranches.length === 0 && (
-                <span className="branch-switch-empty">No accessible branches</span>
-              )}
-              {businessListError && (
-                <span className="branch-switch-empty" role="alert">
-                  {businessListError}
-                </span>
-              )}
-            </div>
-          )}
+          {branchMenuOpen && !(collapsed && window.innerWidth > 760) && branchMenu}
         </div>
 
         <nav className="side-navigation">
@@ -784,9 +1017,15 @@ if (!authenticatedBusiness) {
             <button
               type="button"
               className="nav-item"
-              onClick={openBusinessSelection}
-              title="Switch Business"
+              onClick={() => {
+                setSidebarTooltip(null)
+                openBusinessSelection()
+              }}
               aria-label="Switch Business"
+              onMouseEnter={(event) => showSidebarTooltip('Switch Business', event.currentTarget)}
+              onMouseLeave={() => setSidebarTooltip(null)}
+              onFocus={(event) => showSidebarTooltip('Switch Business', event.currentTarget)}
+              onBlur={() => setSidebarTooltip(null)}
             >
               <Building2 size={19} strokeWidth={1.8} />
               <span>Switch Business</span>
@@ -818,15 +1057,20 @@ if (!authenticatedBusiness) {
               <p className="nav-heading">{bengali ? group.bn : group.title}</p>
               {visibleItems.map((item) => {
                 const Icon = item.icon
+                const label = bengali ? item.bn : item.label
                 return (
                   <button
                     key={item.label}
                     className={`nav-item ${activePage === item.label ? 'active' : ''}`}
-                    onClick={() => { setActivePage(item.label); setMobileOpen(false) }}
-                    title={item.label}
+                    onClick={() => { setSidebarTooltip(null); setActivePage(item.label); setMobileOpen(false) }}
+                    aria-label={label}
+                    onMouseEnter={(event) => showSidebarTooltip(label, event.currentTarget)}
+                    onMouseLeave={() => setSidebarTooltip(null)}
+                    onFocus={(event) => showSidebarTooltip(label, event.currentTarget)}
+                    onBlur={() => setSidebarTooltip(null)}
                   >
                     <Icon size={19} strokeWidth={1.8} />
-                    <span>{bengali ? item.bn : item.label}</span>
+                    <span>{label}</span>
                   </button>
                 )
               })}
@@ -838,8 +1082,15 @@ if (!authenticatedBusiness) {
               <p className="nav-heading">Platform</p>
               <button
                 className={`nav-item ${activePage === 'Super Admin' ? 'active' : ''}`}
-                onClick={() => setActivePage('Super Admin')}
-                title="Business Management"
+                onClick={() => {
+                  setSidebarTooltip(null)
+                  setActivePage('Super Admin')
+                }}
+                aria-label="Business Management"
+                onMouseEnter={(event) => showSidebarTooltip('Business Management', event.currentTarget)}
+                onMouseLeave={() => setSidebarTooltip(null)}
+                onFocus={(event) => showSidebarTooltip('Business Management', event.currentTarget)}
+                onBlur={() => setSidebarTooltip(null)}
               >
                 <Building2 size={19} strokeWidth={1.8} />
                 <span>Business Management</span>
@@ -852,14 +1103,30 @@ if (!authenticatedBusiness) {
           <button
             className={`nav-item ${activePage === 'Settings' ? 'active' : ''}`}
             onClick={() => {
+              setSidebarTooltip(null)
               setActivePage('Settings')
               setMobileOpen(false)
             }}
+            aria-label={bengali ? 'সেটিংস' : 'Settings'}
+            onMouseEnter={(event) => showSidebarTooltip(bengali ? 'সেটিংস' : 'Settings', event.currentTarget)}
+            onMouseLeave={() => setSidebarTooltip(null)}
+            onFocus={(event) => showSidebarTooltip(bengali ? 'সেটিংস' : 'Settings', event.currentTarget)}
+            onBlur={() => setSidebarTooltip(null)}
           >
             <Settings size={19} />
             <span>{bengali ? 'সেটিংস' : 'Settings'}</span>
           </button>
-          <button className="nav-item"><CircleHelp size={19} /><span>{bengali ? 'সাহায্য' : 'Help & Support'}</span></button>
+          <button
+            className="nav-item"
+            aria-label={bengali ? 'সাহায্য' : 'Help & Support'}
+            onMouseEnter={(event) => showSidebarTooltip(bengali ? 'সাহায্য' : 'Help & Support', event.currentTarget)}
+            onMouseLeave={() => setSidebarTooltip(null)}
+            onFocus={(event) => showSidebarTooltip(bengali ? 'সাহায্য' : 'Help & Support', event.currentTarget)}
+            onBlur={() => setSidebarTooltip(null)}
+          >
+            <CircleHelp size={19} />
+            <span>{bengali ? 'সাহায্য' : 'Help & Support'}</span>
+          </button>
           <div className="sidebar-profile-actions" ref={profileActionsRef}>
             <button
               type="button"
@@ -934,14 +1201,30 @@ if (!authenticatedBusiness) {
             <button className="icon-button desktop-menu" onClick={() => setCollapsed(!collapsed)} aria-label="Toggle sidebar"><Menu /></button>
             <div className="breadcrumb"><span>{bengali ? 'ব্যবসা' : 'Business'}</span><span className="crumb-separator">/</span><strong>{bengali ? pageNames[activePage] : activePage}</strong></div>
           </div>
-          <div className="theme-control" ref={themeControlRef}>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="primary-button topbar-new-sale"
+              onClick={() => {
+                setSelectedSaleId(null)
+                setCollapsed(true)
+                setIsCreatingSale(true)
+                setActivePage('Sales & POS')
+              }}
+              title={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+              aria-label={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+            >
+              <Plus size={17} />
+              <span>{bengali ? 'নতুন বিক্রয়' : 'New Sale'}</span>
+            </button>
+            <div className="search-box"><Search size={17} /><input placeholder={bengali ? 'খুঁজুন...' : 'Search anything...'} /></div>
+            <div className="theme-control" ref={themeControlRef}>
             <button
               className="icon-button theme-toggle"
               onClick={() => setThemePanelOpen(!themePanelOpen)}
               title="Change website theme"
             >
               <Palette size={19} />
-              <span>Theme</span>
             </button>
 
             {themePanelOpen && (
@@ -980,21 +1263,7 @@ if (!authenticatedBusiness) {
               </div>
             )}
           </div>
-          <div className="topbar-actions">
-            <button
-              type="button"
-              className="primary-button topbar-new-sale"
-              onClick={() => {
-                setActivePage('Sales & POS')
-                setIsCreatingSale(true)
-              }}
-              title={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
-              aria-label={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
-            >
-              <Plus size={17} />
-              <span>{bengali ? 'নতুন বিক্রয়' : 'New Sale'}</span>
-            </button>
-            <div className="search-box"><Search size={17} /><input placeholder={bengali ? 'খুঁজুন...' : 'Search anything...'} /></div>
+          
             <button className="icon-button language-button" onClick={() => setLanguage(bengali ? 'en' : 'bn')} title="Change language"><Languages size={19} /><span>{bengali ? 'EN' : 'বাংলা'}</span></button>
             <button className="icon-button notification-button" aria-label="Notifications"><Bell size={19} /><i /></button>
             <button
@@ -1008,6 +1277,15 @@ if (!authenticatedBusiness) {
                 <img src={authenticatedUser.profile_picture} alt="" />
               ) : profileInitials}
             </button>
+            {(() => {
+              const headerDateTime = formatHeaderDateTime(currentTime, bengali)
+              return (
+                <div className="header-datetime" aria-live="off" title={`${headerDateTime.date} ${headerDateTime.time}`}>
+                  <span>{headerDateTime.date}</span>
+                  <strong>{headerDateTime.time}</strong>
+                </div>
+              )
+            })()}
             <button
               className="icon-button"
               onClick={handleLogout}
@@ -1023,9 +1301,14 @@ if (!authenticatedBusiness) {
           {activePage === 'Dashboard' && (
             <section className="welcome-row">
               <div>
-                <div className="eyebrow">{bengali ? 'আপনার ব্যবসার এক নজরে চিত্র' : 'YOUR BUSINESS AT A GLANCE'}</div>
-                <h1>{bengali ? `স্বাগতম, Business Owner!` : 'Welcome back, Business Owner!'} <span>👋</span></h1>
-                <p>{bengali ? 'নির্বাচিত সময়ে আপনার ব্যবসার সারসংক্ষেপ এখানে দেখুন।' : "Here's what's happening in your business during the selected period."}</p>
+                <h1>
+                  {bengali
+                    ? `সুপ্রভাত, ${authenticatedUser?.full_name || 'Business Owner'}!`
+                    : `Good to see you, ${authenticatedUser?.full_name || 'Business Owner'}.`}
+                </h1>
+                <p key={dashboardSubtitleIndex} className="dashboard-subtitle">
+                  {dashboardSubtitles[dashboardSubtitleIndex]}
+                </p>
               </div>
               <div className="welcome-actions">
                 <DashboardDateFilter
@@ -1047,6 +1330,7 @@ if (!authenticatedBusiness) {
             activePage !== 'Tax Management' && activePage !== 'Accounts' &&
             activePage !== 'Profile' && activePage !== 'Business Types' &&
             activePage !== 'Product Units' && activePage !== 'Categories' &&
+            activePage !== 'Customers' && activePage !== 'Supplier' &&
             activePage !== 'Products' &&
             activePage !== 'Product Variants' && activePage !== 'Brand Management' &&
             activePage !== 'Super Admin' && (
@@ -1168,29 +1452,157 @@ if (!authenticatedBusiness) {
               bengali={bengali}
             />
           )}
+          {activePage === 'Customers' && authenticatedBusiness && (
+            <CustomersManagement
+              key={`${authenticatedBusiness.id}-${selectedBranchId}`}
+              businessId={authenticatedBusiness.id}
+              branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              canViewFinancials={canViewSalesProfit}
+              canEditCustomers={isSuperAdmin || activeBusinessRole === 'owner'}
+              bengali={bengali}
+            />
+          )}
 
           {activePage === 'Sales & POS' && !isCreatingSale && !selectedSaleId && (
             <section className="panel transactions-panel">
-              <div className="panel-header">
+              <div className="panel-header sales-list-header">
                 <div>
-                  <h2>{bengali ? 'বিক্রয়ের তালিকা' : 'Sales List'}</h2>
+                  <span className="sales-list-eyebrow">{bengali ? 'ব্যবসার ডিরেক্টরি' : 'BUSINESS DIRECTORY'}</span>
+                  <h2><ShoppingBag size={22} />{bengali ? 'বিক্রয়ের তালিকা' : 'Sales List'}</h2>
                   <p>
                     {bengali
                       ? `মোট বিক্রয়: ${salesTotal}`
                       : `Total sales: ${salesTotal}`}
                   </p>
                 </div>
-
+                {canViewSalesProfit && (
+                  <div className="sales-list-profit-summary">
+                    <span>{bengali ? 'ফিল্টার করা লাভ/ক্ষতি' : 'Filtered profit/loss'}</span>
+                    <strong className={filteredSalesProfit >= 0 ? 'profit-value' : 'loss-value'}>
+                      {formatCurrency(filteredSalesProfit)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+              <div className="sales-list-summary-grid">
+                <article className="sales-summary-card sales-summary-revenue">
+                  <span>{bengali ? 'মোট বিক্রয়' : 'Net sales revenue'}</span>
+                  <strong>{formatCurrency(filteredSales.reduce((sum, sale) => sum + Number(sale.total_amount), 0))}</strong>
+                  <small>{bengali ? 'নির্বাচিত সময়ের মোট' : 'Total in selected period'}</small>
+                </article>
+                <article className="sales-summary-card sales-summary-paid">
+                  <span>{bengali ? 'প্রাপ্ত নগদ' : 'Revenue received'}</span>
+                  <strong>{formatCurrency(filteredSales.reduce((sum, sale) => sum + Number(sale.paid_amount), 0))}</strong>
+                  <small>{bengali ? 'প্রাপ্ত/পরিশোধিত' : 'Collected / paid'}</small>
+                </article>
+                <article className="sales-summary-card sales-summary-invoices">
+                  <span>{bengali ? 'পেইড ইনভয়েস' : 'Paid invoices'}</span>
+                  <strong>{filteredSales.filter((sale) => sale.payment_status?.toLowerCase() === 'paid').length}</strong>
+                  <small>{bengali ? 'পরিশোধ সম্পন্ন' : 'Payment completed'}</small>
+                </article>
+                <article className="sales-summary-card sales-summary-profit">
+                  <span>{bengali ? 'নেট লাভ / ক্ষতি' : 'Net profit / loss'}</span>
+                  <strong className={filteredSalesProfit >= 0 ? 'profit-value' : 'loss-value'}>{formatCurrency(filteredSalesProfit)}</strong>
+                  <small>{bengali ? 'নির্বাচিত সময়ের হিসাব' : 'Selected period result'}</small>
+                </article>
+              </div>
+              <div className="sales-list-controls">
+                <input
+                  type="search"
+                  className="sales-list-search"
+                  value={salesSearch}
+                  onChange={(event) => {
+                    setSalesSearch(event.target.value)
+                    setSalesOffset(0)
+                  }}
+                  placeholder={bengali ? 'নাম, মোবাইল বা ইনভয়েস...' : 'Search name, mobile or invoice...'}
+                  aria-label={bengali ? 'বিক্রয় খুঁজুন' : 'Search sales'}
+                />
+                <label>
+                  <span>{bengali ? 'তারিখ থেকে' : 'Date from'}</span>
+                  <input
+                    type="date"
+                    value={salesDateFrom}
+                    max={salesDateTo || undefined}
+                    onChange={(event) => {
+                      setSalesDateFrom(event.target.value)
+                      setSalesOffset(0)
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>{bengali ? 'তারিখ পর্যন্ত' : 'Date to'}</span>
+                  <input
+                    type="date"
+                    value={salesDateTo}
+                    min={salesDateFrom || undefined}
+                    onChange={(event) => {
+                      setSalesDateTo(event.target.value)
+                      setSalesOffset(0)
+                    }}
+                  />
+                </label>
+                  <div className="sales-status-tabs" role="group" aria-label={bengali ? 'বিক্রয় অবস্থা ফিল্টার' : 'Filter sales status'}>
+                    <button type="button" className={salesStatusFilter === 'all' ? 'active' : ''} onClick={() => {
+                      setSalesStatusFilter('all')
+                      setSalesOffset(0)
+                    }}>
+                      {bengali ? 'সব বিক্রয়' : 'All sales'}
+                    </button>
+                    <button type="button" className={salesStatusFilter === 'posted' ? 'active' : ''} onClick={() => { setSalesStatusFilter('posted'); setSalesOffset(0) }}>
+                      {bengali ? 'পোস্টেড' : 'Posted'}
+                    </button>
+                    <button type="button" className={salesStatusFilter === 'draft' ? 'active' : ''} onClick={() => { setSalesStatusFilter('draft'); setSalesOffset(0) }}>
+                      {bengali ? 'ড্রাফট' : 'Draft'}
+                    </button>
+                    <button type="button" className={salesStatusFilter === 'unpaid' ? 'active' : ''} onClick={() => { setSalesStatusFilter('unpaid'); setSalesOffset(0) }}>
+                      {bengali ? 'অপরিশোধিত' : 'Unpaid'}
+                    </button>
+                    <button type="button" className={salesStatusFilter === 'profit' ? 'active' : ''} onClick={() => { setSalesStatusFilter('profit'); setSalesOffset(0) }}>
+                      {bengali ? 'লাভ' : 'Profit'}
+                    </button>
+                    <button type="button" className={salesStatusFilter === 'loss' ? 'active' : ''} onClick={() => { setSalesStatusFilter('loss'); setSalesOffset(0) }}>
+                      {bengali ? 'ক্ষতি' : 'Loss'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`sales-filter-clear${salesSearch || salesDateFrom || salesDateTo || salesStatusFilter !== 'all' ? '' : ' placeholder'}`}
+                    disabled={!(salesSearch || salesDateFrom || salesDateTo || salesStatusFilter !== 'all')}
+                    onClick={() => {
+                      setSalesSearch('')
+                      setSalesDateFrom('')
+                      setSalesDateTo('')
+                      setSalesStatusFilter('all')
+                    }}
+                  >
+                    {bengali ? 'মুছুন' : 'Clear'}
+                  </button>
               </div>
 
               {salesLoading ? (
                 <p>{bengali ? 'লোড হচ্ছে...' : 'Loading sales...'}</p>
               ) : salesError ? (
                 <p role="alert">{salesError}</p>
-              ) : sales.length === 0 ? (
+              ) : filteredSales.length === 0 ? (
                 <p>{bengali ? 'কোনো বিক্রয় পাওয়া যায়নি।' : 'No sales found.'}</p>
               ) : (
-                <div className="table-wrapper">
+                <div className="sales-table-section">
+                  <div className="sales-table-heading">
+                    <div>
+                      <strong>{salesStatusFilter === 'all' ? (bengali ? 'সব বিক্রয়' : 'All sales') : salesStatusFilter === 'posted' ? (bengali ? 'পোস্টেড' : 'Posted') : salesStatusFilter === 'draft' ? (bengali ? 'ড্রাফট' : 'Draft') : salesStatusFilter === 'unpaid' ? (bengali ? 'অপরিশোধিত' : 'Unpaid') : salesStatusFilter === 'profit' ? (bengali ? 'লাভ' : 'Profit') : (bengali ? 'ক্ষতি' : 'Loss')}</strong>
+                      <span>{salesStatusFilter === 'all' ? salesTotal : filteredSales.length}</span>
+                    </div>
+                    <div className="sales-table-heading-actions">
+                      <small>{bengali ? 'প্রিভিউ দেখতে ইনভয়েসে ক্লিক করুন' : 'Click an invoice ID to preview'}</small>
+                      <span className="sales-table-range">{salesOffset + 1}-{Math.min(salesOffset + 10, salesTotal)} / {salesTotal}</span>
+                      <div className="sales-table-pagination">
+                        <button type="button" onClick={() => setSalesOffset((current) => Math.max(0, current - 10))} disabled={salesOffset === 0}>Prev</button>
+                        <button type="button" onClick={() => setSalesOffset((current) => current + 10)} disabled={salesOffset + 10 >= salesTotal}>Next</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="table-wrapper">
                   <table className="transaction-table">
                     <thead>
                       <tr>
@@ -1204,8 +1616,21 @@ if (!authenticatedBusiness) {
                       </tr>
                     </thead>
                     <tbody>
-                      {sales.map((sale) => (
-                        <tr key={sale.id}>
+                      {filteredSales.map((sale) => (
+                        <tr
+                          key={sale.id}
+                          className="sales-list-row"
+                          role="link"
+                          tabIndex={0}
+                          onClick={() => setSelectedSaleId(sale.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              setSelectedSaleId(sale.id)
+                            }
+                          }}
+                          aria-label={`${bengali ? 'Invoice details' : 'View invoice'} ${sale.sale_number}`}
+                        >
                           <td className="transaction-id">
                             <button
                               type="button"
@@ -1215,8 +1640,13 @@ if (!authenticatedBusiness) {
                               {sale.sale_number}
                             </button>
                           </td>
-                          <td>{sale.customer_name_snapshot}</td>
-                          <td className="muted-cell">{sale.sale_date}</td>
+                          <td>
+                            <strong className="sales-customer-name">{sale.customer_name_snapshot}</strong>
+                          </td>
+                          <td className="muted-cell sales-date-cell">
+                            {formatHeaderDateTime(new Date(sale.created_at), bengali).date}
+                            <span className="sales-date-time">{formatHeaderDateTime(new Date(sale.created_at), bengali).time}</span>
+                          </td>
                           <td className="amount-cell">
                             ₹ {Number(sale.total_amount).toLocaleString('en-IN', {
                               minimumFractionDigits: 2,
@@ -1224,12 +1654,18 @@ if (!authenticatedBusiness) {
                           </td>
                           <td>
                             <span className={`status-badge ${sale.sale_status}`}>
-                              {sale.sale_status}
+                              {sale.sale_status?.toLowerCase() === 'posted'
+                                ? (bengali ? 'বিক্রি হয়েছে' : 'Sold')
+                                : sale.sale_status?.toLowerCase() === 'draft'
+                                  ? (bengali ? 'ড্রাফট' : 'Draft')
+                                  : sale.sale_status}
                             </span>
                           </td>
-                          <td>{sale.payment_status}</td>
+                          <td>
+                            <span className={`sales-payment-pill ${sale.payment_status.toLowerCase()}`}>{sale.payment_status}</span>
+                          </td>
                           {canViewSalesProfit && (
-                            <td className="sales-profit-cell">
+                            <td className={`sales-profit-cell ${Number(sale.gross_profit ?? 0) < 0 ? 'sales-loss-cell' : Number(sale.gross_profit ?? 0) > 0 ? 'sales-profit-positive' : ''}`}>
                               {sale.gross_profit == null
                                 ? '\u2014'
                                 : `₹ ${Number(sale.gross_profit).toLocaleString('en-IN', {
@@ -1242,6 +1678,7 @@ if (!authenticatedBusiness) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </section>
@@ -1269,9 +1706,13 @@ if (!authenticatedBusiness) {
             {visibleStats.map((stat) => {
               const Icon = stat.icon
               return (
-                <article className="stat-card" key={stat.label}>
+                <article className={`stat-card ${stat.color}-stat-card`} key={stat.label}>
                   <div className="stat-top"><span>{stat.label}</span><div className={`stat-icon ${stat.color}`}><Icon size={19} /></div></div>
-                  <div className="stat-value">{stat.value}</div>
+                  <div className="stat-value">
+                    {stat.amount !== null
+                      ? <AnimatedCurrency value={stat.amount} />
+                      : stat.value}
+                  </div>
                   <div className="stat-bottom">
                     <span className={
                       stat.change === null
@@ -1315,7 +1756,10 @@ if (!authenticatedBusiness) {
                 </div>
                 <div className="chart-plot">
                   <div className="chart-gridlines"><i /><i /><i /><i /><i /></div>
-                  <div className="chart-bars">
+                  <div
+                    className="chart-bars"
+                    key={salesSeries.map((point) => `${point.label}:${point.amount}`).join('|')}
+                  >
                     {salesSeries.map((point, index) => {
                       const height = maxSalesAmount > 0
                         ? Math.max(0, point.amount) / maxSalesAmount * 100
@@ -1324,7 +1768,11 @@ if (!authenticatedBusiness) {
                         <div className="bar-column" key={`${point.label}-${index}`}>
                           <div
                             className={`chart-bar ${index === salesSeries.length - 1 ? 'highlight' : ''}`}
-                            style={{ height: `${height}%` }}
+                            style={{
+                              height: `${height}%`,
+                              '--bar-index': index,
+                              backgroundColor: `hsl(${index * 360 / Math.max(salesSeries.length, 1)} 68% 48%)`,
+                            } as CSSProperties}
                             title={`${point.label}: ${formatCurrency(point.amount)}`}
                           />
                         </div>
@@ -1350,7 +1798,10 @@ if (!authenticatedBusiness) {
                 <strong>{dashboardSummary?.product_count.toLocaleString('en-IN') ?? (dashboardLoading ? '…' : '—')}</strong>
                 <span>{bengali ? 'স্টক ট্র্যাক করা পণ্য' : 'tracked products'}</span>
               </div>
-              <div className="stock-progress">
+              <div
+                key={`${dashboardSummary?.in_stock_count ?? 0}-${dashboardSummary?.low_stock_count ?? 0}-${dashboardSummary?.out_of_stock_count ?? 0}`}
+                className="stock-progress"
+              >
                 <div className="stock-good" style={{ flex: dashboardSummary?.in_stock_count ?? 0 }} />
                 <div className="stock-low" style={{ flex: dashboardSummary?.low_stock_count ?? 0 }} />
                 <div className="stock-out" style={{ flex: dashboardSummary?.out_of_stock_count ?? 0 }} />
@@ -1366,6 +1817,208 @@ if (!authenticatedBusiness) {
               </div>
               <button className="text-link" onClick={() => setActivePage('Inventory')}>{bengali ? 'ইনভেন্টরি দেখুন' : 'View inventory'} <ArrowUpRight size={15} /></button>
             </article>
+            <article className="panel payment-methods-panel">
+              <div className="panel-header">
+                <div>
+                  <h2>{bengali ? 'পেমেন্ট পদ্ধতি অনুযায়ী প্রাপ্ত অর্থ' : 'Payments received by method'}</h2>
+                  <p>{bengali ? 'নির্বাচিত সময়ে পোস্ট করা বিক্রয় পেমেন্ট' : 'Posted sales payments during the selected period'}</p>
+                </div>
+              </div>
+              <div className="payment-methods-content">
+                <div
+                  className="payment-method-chart"
+                  onMouseLeave={() => setHoveredPaymentMethodCode(null)}
+                >
+                  <svg
+                    className="payment-method-ring"
+                    viewBox="0 0 120 120"
+                    role="img"
+                    aria-label={bengali ? 'পেমেন্ট পদ্ধতির চার্ট' : 'Payment methods chart'}
+                  >
+                    <circle className="payment-ring-track" cx="60" cy="60" r="47" />
+                    {paymentRingSegments.map((segment, index) => {
+                      const percentage = paymentTotal > 0
+                        ? segment.amount / paymentTotal * 100
+                        : 0
+                      const tooltip = `${segment.method_name}: ${formatCurrency(segment.amount)} (${percentage.toFixed(1)}% of total)`
+                      return (
+                        <circle
+                          key={segment.method_code}
+                          className="payment-ring-segment"
+                          cx="60"
+                          cy="60"
+                          r="47"
+                          stroke={paymentMethodColors[segment.method_code]}
+                          strokeDasharray={`${segment.length} ${paymentRingCircumference}`}
+                          strokeDashoffset={-segment.offset}
+                          style={{
+                            '--segment-length': segment.length,
+                            '--segment-circumference': paymentRingCircumference,
+                            '--segment-index': index,
+                          } as CSSProperties}
+                          tabIndex={0}
+                          aria-label={tooltip}
+                          onMouseEnter={() => setHoveredPaymentMethodCode(segment.method_code)}
+                          onFocus={() => setHoveredPaymentMethodCode(segment.method_code)}
+                          onBlur={() => setHoveredPaymentMethodCode(null)}
+                        >
+                        </circle>
+                      )
+                    })}
+                  </svg>
+                  <div className="payment-ring-center">
+                    <strong>{dashboardLoading ? '…' : formatCurrency(paymentTotal)}</strong>
+                    <span>{bengali ? 'মোট প্রাপ্তি' : 'Total received'}</span>
+                  </div>
+                  {hoveredPaymentMethod && (
+                    <div
+                      className={`payment-method-tooltip${hoveredPaymentMethod.method_code === 'card' ? ' light-tooltip-text' : ''}`}
+                      role="status"
+                      style={{ '--payment-tooltip-color': paymentMethodColors[hoveredPaymentMethod.method_code] } as CSSProperties}
+                    >
+                      <strong>{hoveredPaymentMethod.method_name}</strong>
+                      <span>
+                        {formatCurrency(hoveredPaymentMethod.amount)}
+                        {' · '}
+                        {paymentTotal > 0
+                          ? (hoveredPaymentMethod.amount / paymentTotal * 100).toFixed(1)
+                          : '0.0'}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <ul className="payment-method-legend">
+                  {paymentMethods.map((method, index) => (
+                    <li
+                      className="payment-method-legend-row"
+                      key={method.method_code}
+                      style={{ '--legend-index': index } as CSSProperties}
+                    >
+                      <span
+                        className="payment-method-swatch"
+                        style={{ backgroundColor: paymentMethodColors[method.method_code] }}
+                      />
+                      <span className="payment-method-name">{method.method_name}</span>
+                      <strong>{formatCurrency(method.amount)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </article>
+          </section>
+        )}
+        {activePage === 'Dashboard' && (
+          <section className="panel low-stock-products-panel">
+            <div className="panel-header">
+              <div>
+                <h2>{bengali ? 'কম স্টকের পণ্য' : 'Low-stock products'}</h2>
+                <p>{bengali ? 'বর্তমান স্টক ন্যূনতম মাত্রায় বা তার নিচে' : 'Current stock at or below minimum level'}</p>
+              </div>
+            </div>
+            {lowStockProducts.length > 0 ? (
+              <ul className="low-stock-products-list">
+                {lowStockProducts.map((product) => (
+                  <li className="low-stock-product-row" key={product.product_id}>
+                    <div className="top-product-image">
+                      {product.primary_image_url ? (
+                        <img
+                          src={product.primary_image_url}
+                          alt={product.product_name}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <Package size={18} aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="low-stock-product-info">
+                      <strong title={product.product_name}>{product.product_name}</strong>
+                      <div className="low-stock-product-level">
+                        <strong>{product.available_quantity.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</strong>
+                        <span>
+                          {bengali ? 'ন্যূনতম' : 'of minimum'}{' '}
+                          {product.min_stock_level.toLocaleString('en-IN', { maximumFractionDigits: 3 })}
+                        </span>
+                      </div>
+                      <div className="low-stock-product-meter">
+                        <span style={{
+                          width: `${Math.min(100, product.available_quantity / Math.max(product.min_stock_level, 1) * 100)}%`,
+                        }} />
+                      </div>
+                    </div>
+                    <span className="low-stock-product-badge">
+                      {bengali ? 'কম স্টক' : 'Low'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="top-products-empty">
+                {dashboardLoading
+                  ? (bengali ? 'লোড হচ্ছে…' : 'Loading…')
+                  : (bengali ? 'কম স্টকের পণ্য নেই।' : 'No low-stock products.')}
+              </p>
+            )}
+          </section>
+        )}
+        {activePage === 'Dashboard' && (
+          <section
+            className={`panel top-products-panel${topProductsVisible ? ' in-view' : ''}`}
+            ref={topProductsPanelRef}
+          >
+            <div className="panel-header">
+              <div>
+                <h2>{bengali ? 'সর্বাধিক বিক্রিত পণ্য' : 'Top-selling products'}</h2>
+                <p>{bengali ? 'নির্বাচিত সময়ে নিট বিক্রির পরিমাণ অনুযায়ী' : 'Ranked by net quantity sold in the selected period'}</p>
+              </div>
+            </div>
+            {topProducts.length > 0 ? (
+              <ol className="top-products-list" key={topProductsAnimationKey}>
+                {topProducts.map((product, index) => (
+                  <li className="top-product-column" key={product.product_id}>
+                    <div className="top-product-column-chart">
+                      <div className="top-product-column-product">
+                        <div className="top-product-image">
+                          {product.primary_image_url ? (
+                            <img
+                              src={product.primary_image_url}
+                              alt={product.product_name}
+                              loading="lazy"
+                            />
+                          ) : (
+                            <Package size={18} aria-hidden="true" />
+                          )}
+                        </div>
+                      </div>
+                      <div className="top-product-column-bar-wrap">
+                        <div className="top-product-column-quantity">
+                          <strong>{product.quantity_sold.toLocaleString('en-IN', { maximumFractionDigits: 3 })}</strong>
+                          <small>{bengali ? 'বিক্রি' : 'sold'}</small>
+                        </div>
+                        <div
+                          className="top-product-column-bar-track"
+                          style={{ '--product-bar-hue': index * 360 / Math.max(topProducts.length, 1) } as CSSProperties}
+                        >
+                          <span
+                            className="top-product-column-bar"
+                            style={{
+                              height: `${Math.max(4, product.quantity_sold / maxTopProductQuantity * 100)}%`,
+                            }}
+                            title={`${product.product_name}: ${product.quantity_sold.toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${bengali ? 'বিক্রি' : 'sold'}`}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <strong className="top-product-column-name" title={product.product_name}>{product.product_name}</strong>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="top-products-empty">
+                {dashboardLoading
+                  ? (bengali ? 'লোড হচ্ছে…' : 'Loading…')
+                  : (bengali ? 'এই সময়ে কোনো বিক্রয় নেই।' : 'No sales in this period.')}
+              </p>
+            )}
           </section>
         )}
         {activePage === 'Dashboard' && (
@@ -1751,6 +2404,17 @@ if (!authenticatedBusiness) {
           </footer>
         </div>
       </main>
+      {sidebarTooltip && collapsed && (
+        <div
+          className="sidebar-nav-tooltip"
+          role="tooltip"
+          style={{ top: sidebarTooltip.top, left: sidebarTooltip.left }}
+        >
+          {sidebarTooltip.label}
+        </div>
+      )}
+      {collapsed && window.innerWidth > 760 && branchMenu &&
+        createPortal(branchMenu, document.body)}
       {passwordDialogMode && (
         <PasswordSecurityModal
           mode={passwordDialogMode}

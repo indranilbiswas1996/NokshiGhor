@@ -20,36 +20,45 @@
 }
 
 .purchase-heading {
-  align-items: flex-end;
+  align-items: center;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 20%, white);
+  border-left: 4px solid var(--accent, var(--theme-primary, #4f46e5));
+  border-radius: 12px;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 15%, white),
+    white 75%
+  );
 }
 
 .purchase-heading h1 {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 0;
-  font-size: 24px;
+  gap: 9px;
+  margin: 5px 0;
+  font-size: 22px;
 }
 
 .purchase-heading h1 svg,
 .purchase-eyebrow {
-  color: var(--primary, #4f46e5);
+  color: var(--accent, var(--theme-primary, #4f46e5));
 }
 
 .purchase-heading p,
 .purchase-list-toolbar p,
 .purchase-card-heading p {
-  margin: 7px 0 0;
+  margin: 0;
   color: var(--text-secondary, #64748b);
   font-size: 13px;
 }
 
 .purchase-eyebrow {
   display: block;
-  margin-bottom: 7px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 1.1px;
+  margin-bottom: 0;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
 }
 
 .purchase-primary-button,
@@ -72,15 +81,15 @@
 
 .purchase-primary-button,
 .purchase-post-button {
-  border: 1px solid var(--primary, #4f46e5);
-  background: var(--primary, #4f46e5);
+  border: 1px solid var(--accent, var(--theme-primary, #4f46e5));
+  background: var(--accent, var(--theme-primary, #4f46e5));
   color: #fff;
   padding: 0 14px;
 }
 
 .purchase-post-button {
-  border-color: #15803d;
-  background: #15803d;
+  border-color: var(--accent, var(--theme-primary, #4f46e5));
+  background: var(--accent, var(--theme-primary, #4f46e5));
 }
 
 .purchase-primary-button:hover,
@@ -97,8 +106,8 @@
 
 .purchase-secondary-button:hover,
 .purchase-back-button:hover {
-  border-color: var(--primary, #6366f1);
-  color: var(--primary, #4f46e5);
+  border-color: var(--accent, var(--theme-primary, #4f46e5));
+  color: var(--accent, var(--theme-primary, #4f46e5));
 }
 
 .purchase-back-button {
@@ -196,8 +205,28 @@
   outline: none;
 }
 
-.purchase-list-toolbar input {
+.purchase-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: min(320px, 42vw);
+  border: 1px solid var(--border-color, #dfe3eb);
+  border-radius: 7px;
+  background: var(--input-bg, #fff);
+  padding: 0 10px;
+  color: var(--text-secondary, #64748b);
+}
+
+.purchase-search input {
+  width: 100%;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 9px 0 !important;
+}
+
+.purchase-search:focus-within {
+  border-color: var(--accent, var(--theme-primary, #4f46e5));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 10%, transparent);
 }
 
 .purchase-fields input:focus,
@@ -206,8 +235,8 @@
 .purchase-list-toolbar input:focus,
 .purchase-line-table input:focus,
 .purchase-line-table select:focus {
-  border-color: var(--primary, #6366f1);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.1);
+  border-color: var(--accent, var(--theme-primary, #4f46e5));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 10%, transparent);
 }
 
 .purchase-table-wrap {
@@ -273,7 +302,7 @@
   width: fit-content;
   border: 0;
   background: transparent;
-  color: var(--primary, #4f46e5);
+  color: var(--accent, var(--theme-primary, #4f46e5));
   padding: 2px 0;
   font: inherit;
   font-size: 10px;
@@ -380,10 +409,10 @@
   align-items: center;
   min-height: 23px;
   padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--primary, #4f46e5) 22%, white);
+  border: 1px solid color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 22%, white);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary, #4f46e5) 8%, white);
-  color: var(--primary, #4f46e5);
+  background: color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 8%, white);
+  color: var(--accent, var(--theme-primary, #4f46e5));
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
@@ -535,12 +564,12 @@
 }
 
 .purchase-summary-actions .purchase-secondary-button {
-  color: var(--primary, #4f46e5);
+  color: var(--accent, var(--theme-primary, #4f46e5));
 }
 
 .purchase-summary-actions .purchase-post-button {
-  border-color: var(--primary, #4f46e5);
-  background: var(--primary, #4f46e5);
+  border-color: var(--accent, var(--theme-primary, #4f46e5));
+  background: var(--accent, var(--theme-primary, #4f46e5));
 }
 
 .purchase-add-item-button {
@@ -712,9 +741,9 @@
   gap: 14px;
   min-width: 0;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--primary, #4f46e5) 18%, white);
+  border: 1px solid color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 18%, white);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--primary, #4f46e5) 7%, white);
+  background: color-mix(in srgb, var(--accent, var(--theme-primary, #4f46e5)) 7%, white);
 }
 
 .purchase-notes-field {

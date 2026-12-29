@@ -11,6 +11,7 @@ class InventoryItemResponse(BaseModel):
     branch_id: UUID
     branch_name: str
     product_name: str
+    primary_image_url: str | None = None
     is_active: bool
     sku: str | None
     barcode: str | None

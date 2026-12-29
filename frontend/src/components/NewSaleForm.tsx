@@ -536,8 +536,8 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       return
     }
 
-    if (isWalkIn && !walkInName.trim()) {
-      setError('Enter a receipt name for walk-in / guest sales.')
+    if (isWalkIn && normalizedWalkInPhone && !walkInName.trim()) {
+      setError('Customer name is required when a mobile number is provided.')
       return
     }
 
@@ -550,7 +550,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       branch_id: branchId,
       customer_id: selectedCustomer?.id ?? null,
       warehouse_id: warehouseId || null,
-      walk_in_customer_name: isWalkIn ? walkInName.trim() : null,
+      walk_in_customer_name: isWalkIn ? walkInName.trim() || null : null,
       walk_in_customer_phone: isWalkIn ? walkInPhone.trim() || null : null,
       discount_amount: 0,
       shipping_charge: 0,
@@ -645,7 +645,6 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
           </div>
         </div>
         <div className="pos-header-actions">
-          <span className="pos-status-pill"><span /> Ready to sell</span>
           <button type="button" className="pos-back-button" onClick={onCancel}>
             <ArrowLeft size={16} /> Back to Sales
           </button>
@@ -968,11 +967,13 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
                   <small>
                     {selectedCustomer
                       ? 'From customer record'
+                      : normalizedWalkInPhone
+                        ? 'Required when mobile number is provided'
                       : currentPreviousSaleNameLookup?.status === 'found'
                         ? 'From previous sale · editable'
                         : currentPreviousSaleNameLookup?.status === 'loading'
                           ? 'Checking previous sales'
-                          : 'Required'}
+                          : 'Optional for walk-in / guest'}
                   </small>
                 </span>
                 <input
@@ -981,7 +982,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
                   placeholder={selectedCustomer ? undefined : 'Enter name for receipt'}
                   readOnly={Boolean(selectedCustomer)}
                   disabled={currentPreviousSaleNameLookup?.status === 'loading'}
-                  required={!selectedCustomer}
+                  required={!selectedCustomer && Boolean(normalizedWalkInPhone)}
                   onChange={(event) => setWalkInName(event.target.value)}
                 />
               </label>
@@ -1025,7 +1026,9 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
               return (
                 <article className="pos-cart-item" key={line.id}>
                   <div className="pos-cart-item-heading">
-                    <span className="pos-cart-item-icon"><Package size={17} /></span>
+                    <span className="pos-cart-item-icon">
+                      {product ? <ProductCardImage product={product} /> : <Package size={17} />}
+                    </span>
                     <div>
                       <strong>{product?.product_name ?? 'Unavailable product'}</strong>
                       <small>{product?.sku || product?.unit_symbol || '—'} · ₹ {line.unit_price.toFixed(2)} / {product?.unit_symbol ?? 'unit'}</small>

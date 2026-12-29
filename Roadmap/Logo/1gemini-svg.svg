@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="1" dy="1.5" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.22" />
+    </filter>
+    
+    <path id="petal" d="M 50,47 C 44,39 44,29 50,21 C 56,29 56,39 50,47 Z" fill="#6B0000" />
+  </defs>
+
+  
+  <rect x="8" y="8" width="84" height="84" fill="none" stroke="#6B0000" stroke-width="3.5" filter="url(#shadow)" />
+
+  
+  <g filter="url(#shadow)">
+    <use href="#petal" />
+    <use href="#petal" transform="rotate(60 50 50)" />
+    <use href="#petal" transform="rotate(120 50 50)" />
+    <use href="#petal" transform="rotate(180 50 50)" />
+    <use href="#petal" transform="rotate(240 50 50)" />
+    <use href="#petal" transform="rotate(300 50 50)" />
+  </g>
+</svg>

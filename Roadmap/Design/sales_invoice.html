@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sales Invoice - NG-20261228-7B239FFB</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Ensure smooth tabular numerals for currency alignment */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Custom Print Styles for clean A4 layout */
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 12mm;
+            }
+            body {
+                background-color: #ffffff !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .invoice-container {
+                box-shadow: none !important;
+                border: none !important;
+                max-width: 100% !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border-radius: 0 !important;
+            }
+            table {
+                page-break-inside: auto;
+            }
+            tr {
+                page-break-inside: avoid;
+                page-break-after: auto;
+            }
+            thead {
+                display: table-header-group;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen py-6 px-3 sm:px-6 lg:py-10">
+
+    <!-- Main Wrapper -->
+    <div class="max-w-5xl mx-auto">
+
+        <!-- Top Action Bar (Hidden when printing) -->
+        <div class="no-print mb-6 bg-white rounded-2xl shadow-sm border border-slate-200 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+            
+            <!-- Left: Back Button -->
+            <button onclick="handleBack()" class="inline-flex items-center justify-center sm:justify-start gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer">
+                <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18"/>
+                </svg>
+                Back
+            </button>
+
+            <!-- Center: Internal vs Customer View Toggle -->
+            <div class="flex items-center justify-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button id="btnCustomerView" onclick="setViewMode(false)" class="flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all cursor-pointer">
+                    Customer View
+                    <span class="hidden md:inline text-[11px] opacity-75 font-normal">(Hide Internal Costs)</span>
+                </button>
+                <button id="btnInternalView" onclick="setViewMode(true)" class="flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all cursor-pointer">
+                    Internal View
+                    <span class="hidden md:inline text-[11px] opacity-75 font-normal">(Show FIFO &amp; Profit)</span>
+                </button>
+            </div>
+
+            <!-- Right: Print Invoice Button -->
+            <button onclick="window.print()" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl shadow-sm transition-colors cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0110.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0l.229 2.523a1.125 1.125 0 01-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0021 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 00-1.913-.247M6.34 18H5.25A2.25 2.25 0 013 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 011.913-.247m10.5 0a48.536 48.536 0 00-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5zm-3 0h.008v.008H15V10.5z"/>
+                </svg>
+                Print Invoice
+            </button>
+        </div>
+
+        <!-- Subtle Toast/Notification Box (replaces alert) -->
+        <div id="toastMessage" class="no-print hidden mb-4 px-4 py-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-sm flex items-center justify-between transition-opacity">
+            <span id="toastText"></span>
+            <button onclick="document.getElementById('toastMessage').classList.add('hidden')" class="text-indigo-500 hover:text-indigo-800 font-bold ml-4">&times;</button>
+        </div>
+
+        <!-- Internal View Warning Banner (Hidden in Customer View & Print) -->
+        <div id="internalBanner" class="no-print mb-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/>
+            </svg>
+            <span><strong>Internal View Active:</strong> FIFO costs and gross profit margins are visible. Switch to <strong>Customer View</strong> before printing a customer copy.</span>
+        </div>
+
+        <!-- Printable Invoice Card -->
+        <div class="invoice-container bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            
+            <!-- Top Accent Bar -->
+            <div class="h-1.5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-slate-800"></div>
+
+            <div class="p-6 sm:p-10">
+                
+                <!-- Invoice Header -->
+                <header class="flex flex-col sm:flex-row sm:items-start justify-between gap-6 pb-8 border-b border-slate-200">
+                    <!-- Business Identity -->
+                    <div class="flex items-start gap-4">
+                        <div class="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-lg tracking-tight shrink-0 shadow-sm">
+                            NG
+                        </div>
+                        <div>
+                            <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">NG Electricals</h1>
+                            <p class="text-xs font-medium text-slate-400 uppercase tracking-wider mt-0.5">Business Name</p>
+                        </div>
+                    </div>
+
+                    <!-- Invoice Metadata -->
+                    <div class="sm:text-right">
+                        <div class="text-xs font-bold tracking-widest text-indigo-600 uppercase mb-1">Sales Invoice</div>
+                        <div class="text-lg sm:text-xl font-bold text-slate-900 tabular-nums tracking-tight">NG-20261228-7B239FFB</div>
+                        <div class="text-sm text-slate-500 mt-1">Date: <span class="font-medium text-slate-700">2026-12-28</span></div>
+                        
+                        <!-- Status Badges -->
+                        <div class="flex flex-wrap sm:justify-end items-center gap-2 mt-3">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+                                POSTED
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                                PAID
+                            </span>
+                        </div>
+                    </div>
+                </header>
+
+                <!-- Customer & Invoice Summary Strip -->
+                <section class="grid grid-cols-1 sm:grid-cols-2 gap-6 py-6 border-b border-slate-100">
+                    <div>
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Customer</p>
+                        <p class="text-base font-bold text-slate-900">Amit Sarkar</p>
+                        <p class="text-sm text-slate-600 mt-0.5 tabular-nums flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z"/>
+                            </svg>
+                            9999900009
+                        </p>
+                    </div>
+                    <div class="sm:text-right">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Payment Status</p>
+                        <p class="text-sm font-semibold text-emerald-700">Paid in Full</p>
+                        <p class="text-xs text-slate-500 mt-0.5 tabular-nums">Amount Received: ₹ 3,330.84</p>
+                    </div>
+                </section>
+
+                <!-- Line Items Table -->
+                <section class="mt-6">
+                    <div class="overflow-x-auto -mx-2 px-2">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-y border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-3 px-3">Product</th>
+                                    <th class="py-3 px-3">SKU</th>
+                                    <th class="py-3 px-2 text-center">Qty</th>
+                                    <th class="py-3 px-3 text-right">Price</th>
+                                    <th class="py-3 px-3 text-right internal-only bg-amber-50/70 text-amber-800 border-l border-amber-100">FIFO Unit Cost</th>
+                                    <th class="py-3 px-3 text-right internal-only bg-amber-50/70 text-amber-800 border-r border-amber-100">FIFO Cost</th>
+                                    <th class="py-3 px-3 text-right">Tax</th>
+                                    <th class="py-3 px-3 text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lineItemsBody" class="divide-y divide-slate-100 text-sm">
+                                <!-- Rendered via JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Bottom Section: Internal Profitability Panel & Totals Summary -->
+                <section class="mt-8 pt-6 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                    
+                    <!-- Left: Internal Profitability Panel (Only visible in Internal View) -->
+                    <div class="lg:col-span-6 internal-only">
+                        <div class="rounded-xl bg-amber-50/60 border border-amber-200/80 p-5">
+                            <div class="flex items-center justify-between mb-4 pb-3 border-b border-amber-200/70">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                                    <h3 class="text-xs font-bold uppercase tracking-wider text-amber-900">Internal Profitability Analysis</h3>
+                                </div>
+                                <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                    Confidential
+                                </span>
+                            </div>
+
+                            <div class="space-y-3 text-sm">
+                                <div class="flex justify-between items-center">
+                                    <span class="text-amber-900/80 font-medium">FIFO Cost of Goods</span>
+                                    <span class="font-semibold text-slate-900 tabular-nums">₹ 1,999.00</span>
+                                </div>
+                                <div class="flex justify-between items-center pt-2 border-t border-amber-200/60">
+                                    <div>
+                                        <span class="text-emerald-800 font-bold block">Gross Profit</span>
+                                        <span class="text-[11px] text-slate-500">Gross Margin (% of Subtotal)</span>
+                                    </div>
+                                    <div class="text-right">
+                                        <span class="text-lg font-bold text-emerald-700 tabular-nums block">₹ 839.00</span>
+                                        <span class="inline-block text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 tabular-nums">29.56%</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Spacer when Internal Panel is hidden -->
+                    <div id="customerSpacer" class="hidden lg:block lg:col-span-6">
+                        <p class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Terms &amp; Notes</p>
+                        <p class="text-xs text-slate-500 leading-relaxed max-w-sm">
+                            Thank you for your business. This is a computer-generated sales invoice and serves as an official record of your purchase.
+                        </p>
+                    </div>
+
+                    <!-- Right: Summary Totals -->
+                    <div class="lg:col-span-6">
+                        <div class="bg-slate-50/70 rounded-xl border border-slate-200/80 p-5 space-y-2.5 text-sm">
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-600">Subtotal</span>
+                                <span class="font-medium text-slate-900 tabular-nums">₹ 2,838.00</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-600">Discount</span>
+                                <span class="font-medium text-slate-500 tabular-nums">₹ 0.00</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-600">Tax</span>
+                                <span class="font-medium text-slate-900 tabular-nums">₹ 492.84</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-600">Shipping</span>
+                                <span class="font-medium text-slate-500 tabular-nums">₹ 0.00</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-slate-600">Other Charges</span>
+                                <span class="font-medium text-slate-500 tabular-nums">₹ 0.00</span>
+                            </div>
+                            <div class="flex justify-between items-center pb-3 border-b border-slate-200">
+                                <span class="text-slate-600">Round Off</span>
+                                <span class="font-medium text-slate-500 tabular-nums">₹ 0.00</span>
+                            </div>
+
+                            <!-- Grand Total -->
+                            <div class="flex justify-between items-center py-2">
+                                <span class="text-base font-bold text-slate-900">Grand Total</span>
+                                <span class="text-xl font-extrabold text-indigo-700 tabular-nums">₹ 3,330.84</span>
+                            </div>
+
+                            <!-- Payment Summary -->
+                            <div class="pt-2.5 border-t border-slate-200 space-y-1.5 text-xs">
+                                <div class="flex justify-between items-center">
+                                    <span class="font-medium text-slate-600">Paid Amount</span>
+                                    <span class="font-semibold text-emerald-700 tabular-nums">₹ 3,330.84</span>
+                                </div>
+                                <div class="flex justify-between items-center">
+                                    <span class="font-medium text-slate-600">Balance Due</span>
+                                    <span class="font-bold text-slate-900 tabular-nums">₹ 0.00</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </section>
+
+                <!-- Footer -->
+                <footer class="mt-10 pt-5 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>NG Electricals &bull; Invoice NG-20261228-7B239FFB</span>
+                    <span>Thank you for your business!</span>
+                </footer>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Exact Invoice Line Items Data
+        const lineItems = [
+            {
+                name: "LED Panel Light 18W",
+                sku: "NG-ELE-0005",
+                qty: 1,
+                price: "₹ 260.00",
+                fifoUnitCost: "₹ 170.00",
+                fifoBreakdown: "1 × ₹ 170.00",
+                fifoCost: "₹ 170.00",
+                tax: "₹ 46.80",
+                amount: "₹ 306.80"
+            },
+            {
+                name: "Ceiling Fan 1200 mm",
+                sku: "NG-ELE-0007",
+                qty: 1,
+                price: "₹ 1,800.00",
+                fifoUnitCost: "₹ 1,350.00",
+                fifoBreakdown: "1 × ₹ 1,350.00",
+                fifoCost: "₹ 1,350.00",
+                tax: "₹ 324.00",
+                amount: "₹ 2,124.00"
+            },
+            {
+                name: "Copper House Wire 1.5 sq mm",
+                sku: "NG-ELE-0001",
+                qty: 1,
+                price: "₹ 19.00",
+                fifoUnitCost: "₹ 14.00",
+                fifoBreakdown: "1 × ₹ 14.00",
+                fifoCost: "₹ 14.00",
+                tax: "₹ 3.42",
+                amount: "₹ 22.42"
+            },
+            {
+                name: "1W Bulb",
+                sku: "SKU-000001",
+                qty: 1,
+                price: "₹ 100.00",
+                fifoUnitCost: "₹ 60.00",
+                fifoBreakdown: "1 × ₹ 60.00",
+                fifoCost: "₹ 60.00",
+                tax: "₹ 0.00",
+                amount: "₹ 100.00"
+            },
+            {
+                name: "LED Bulb 9W",
+                sku: "NG-ELE-0002",
+                qty: 1,
+                price: "₹ 65.00",
+                fifoUnitCost: "₹ 42.00",
+                fifoBreakdown: "1 × ₹ 42.00",
+                fifoCost: "₹ 42.00",
+                tax: "₹ 11.70",
+                amount: "₹ 76.70"
+            },
+            {
+                name: "Extension Board 4-Socket",
+                sku: "NG-ELE-0008",
+                qty: 1,
+                price: "₹ 399.00",
+                fifoUnitCost: "₹ 240.00",
+                fifoBreakdown: "1 × ₹ 240.00",
+                fifoCost: "₹ 240.00",
+                tax: "₹ 71.82",
+                amount: "₹ 470.82"
+            },
+            {
+                name: "MCB Single Pole 16A",
+                sku: "NG-ELE-0006",
+                qty: 1,
+                price: "₹ 165.00",
+                fifoUnitCost: "₹ 105.00",
+                fifoBreakdown: "1 × ₹ 105.00",
+                fifoCost: "₹ 105.00",
+                tax: "₹ 29.70",
+                amount: "₹ 194.70"
+            },
+            {
+                name: "Modular Switch 6A 1-Way",
+                sku: "NG-ELE-0003",
+                qty: 1,
+                price: "₹ 30.00",
+                fifoUnitCost: "₹ 18.00",
+                fifoBreakdown: "1 × ₹ 18.00",
+                fifoCost: "₹ 18.00",
+                tax: "₹ 5.40",
+                amount: "₹ 35.40"
+            }
+        ];
+
+        // Populate table rows
+        function renderTable() {
+            const tbody = document.getElementById('lineItemsBody');
+            tbody.innerHTML = lineItems.map(item => `
+                <tr class="hover:bg-slate-50/70 transition-colors">
+                    <td class="py-3.5 px-3 font-medium text-slate-900">${item.name}</td>
+                    <td class="py-3.5 px-3 text-xs font-mono text-slate-500 whitespace-nowrap">${item.sku}</td>
+                    <td class="py-3.5 px-2 text-center text-slate-700 tabular-nums">${item.qty}</td>
+                    <td class="py-3.5 px-3 text-right text-slate-700 tabular-nums whitespace-nowrap">${item.price}</td>
+                    <td class="py-3.5 px-3 text-right internal-only bg-amber-50/30 border-l border-amber-100/70 whitespace-nowrap">
+                        <div class="text-slate-800 font-medium tabular-nums">${item.fifoUnitCost}</div>
+                        <div class="text-[11px] text-amber-700/80 tabular-nums">${item.fifoBreakdown}</div>
+                    </td>
+                    <td class="py-3.5 px-3 text-right internal-only bg-amber-50/30 border-r border-amber-100/70 font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                        ${item.fifoCost}
+                    </td>
+                    <td class="py-3.5 px-3 text-right text-slate-600 tabular-nums whitespace-nowrap">${item.tax}</td>
+                    <td class="py-3.5 px-3 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">${item.amount}</td>
+                </tr>
+            `).join('');
+        }
+
+        // Toggle between Internal View and Customer View
+        function setViewMode(showInternal) {
+            const internalElements = document.querySelectorAll('.internal-only');
+            const customerSpacer = document.getElementById('customerSpacer');
+            const internalBanner = document.getElementById('internalBanner');
+            const btnCustomer = document.getElementById('btnCustomerView');
+            const btnInternal = document.getElementById('btnInternalView');
+
+            if (showInternal) {
+                internalElements.forEach(el => el.classList.remove('hidden'));
+                customerSpacer.classList.add('hidden');
+                customerSpacer.classList.remove('lg:block');
+                internalBanner.classList.remove('hidden');
+
+                // Active button styling
+                btnInternal.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer bg-white text-amber-800 shadow-sm border border-amber-200";
+                btnCustomer.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all cursor-pointer text-slate-600 hover:text-slate-900";
+            } else {
+                internalElements.forEach(el => el.classList.add('hidden'));
+                customerSpacer.classList.remove('hidden');
+                customerSpacer.classList.add('lg:block');
+                internalBanner.classList.add('hidden');
+
+                // Active button styling
+                btnCustomer.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer bg-white text-indigo-700 shadow-sm border border-slate-200";
+                btnInternal.className = "flex-1 sm:flex-none px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all cursor-pointer text-slate-600 hover:text-slate-900";
+            }
+        }
+
+        // Safe Back button handler (no alert)
+        function handleBack() {
+            const toast = document.getElementById('toastMessage');
+            const toastText = document.getElementById('toastText');
+            toastText.textContent = "Returning to the invoice list...";
+            toast.classList.remove('hidden');
+            setTimeout(() => toast.classList.add('hidden'), 3000);
+        }
+
+        // Initialize page
+        window.onload = function () {
+            renderTable();
+            // Default to Internal View so owner immediately sees FIFO & Profit metrics
+            setViewMode(true);
+        };
+    </script>
+</body>
+</html>

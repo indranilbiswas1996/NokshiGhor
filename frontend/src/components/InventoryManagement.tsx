@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { Boxes, PackagePlus, Search } from 'lucide-react'
+import { Boxes, Download, Grid3X3, List, PackagePlus, Printer, Search } from 'lucide-react'
 import { inventoryApi, type InventoryItem, type InventoryStatus, type InventorySummary } from '../api/inventory'
 import OpeningStock from './OpeningStock'
 import './InventoryManagement.css'
@@ -56,6 +56,25 @@ function formatCurrency(value: number): string {
   })}`
 }
 
+function escapeReportText(value: string | number | null | undefined): string {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character] ?? character)
+}
+
+function formatTaxTreatment(item: InventoryItem, bengali: boolean): string {
+  const recoverable = item.input_tax_recoverable_quantity > 0
+  const nonrecoverable = item.input_tax_non_recoverable_quantity > 0
+  if (recoverable && nonrecoverable) return bengali ? 'মিশ্র' : 'Mixed'
+  if (recoverable) return bengali ? 'পুনরুদ্ধারযোগ্য' : 'Recoverable'
+  if (nonrecoverable) return bengali ? 'পুনরুদ্ধারযোগ্য নয়' : 'Non-recoverable'
+  return bengali ? 'শ্রেণিবদ্ধ নয়' : 'Unclassified'
+}
+
 export default function InventoryManagement({
   branchId,
   bengali,
@@ -68,6 +87,7 @@ export default function InventoryManagement({
   const [searchText, setSearchText] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [taxTreatmentFilter, setTaxTreatmentFilter] = useState<TaxTreatmentFilter>('all')
+  const [inventoryView, setInventoryView] = useState<'line' | 'card'>('card')
   const [showOpeningStock, setShowOpeningStock] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -122,6 +142,78 @@ export default function InventoryManagement({
     if (status === 'low_stock') return 'Low stock'
     return 'Out of stock'
   }
+  const downloadExcelCsv = () => {
+    const reportRows: (string | number)[][] = [
+      [
+        'Product', 'SKU', 'Barcode', 'Branch', 'Available', 'Minimum',
+        'Stock status', 'Input tax treatment', 'Estimated value',
+      ],
+      ...visibleItems.map((item) => [
+        item.product_name,
+        item.sku ?? '',
+        item.barcode ?? '',
+        item.branch_name,
+        quantityForTaxFilter(item, taxTreatmentFilter),
+        item.min_stock_level,
+        statusLabel(item.stock_status),
+        formatTaxTreatment(item, bengali),
+        valueForTaxFilter(item, taxTreatmentFilter),
+      ]),
+    ]
+    const csv = `\uFEFF${reportRows.map((row) => row.map((value) => {
+      const text = String(value).replace(/^([=+@-])/, "'$1")
+      return `"${text.replaceAll('"', '""')}"`
+    }).join(',')).join('\r\n')}`
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `inventory-report-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const printPdfReport = () => {
+    const printWindow = window.open('', '_blank')
+    if (!printWindow) {
+      setError('Allow pop-ups to create the PDF report.')
+      return
+    }
+
+    const rows = visibleItems.map((item) => `
+      <tr>
+        <td>${item.primary_image_url ? `<img src="${escapeReportText(item.primary_image_url)}" alt="">` : ''}${escapeReportText(item.product_name)}</td>
+        <td>${escapeReportText(item.sku || '—')}</td>
+        <td>${escapeReportText(item.branch_name)}</td>
+        <td>${escapeReportText(formatQuantity(quantityForTaxFilter(item, taxTreatmentFilter), item.unit_symbol, item.decimal_places))}</td>
+        <td>${escapeReportText(formatQuantity(item.min_stock_level, item.unit_symbol, item.decimal_places))}</td>
+        <td>${escapeReportText(statusLabel(item.stock_status))}</td>
+        <td>${escapeReportText(formatTaxTreatment(item, bengali))}</td>
+        <td>${escapeReportText(formatCurrency(valueForTaxFilter(item, taxTreatmentFilter)))}</td>
+      </tr>
+    `).join('')
+
+    printWindow.addEventListener('load', () => {
+      printWindow.focus()
+      printWindow.print()
+    }, { once: true })
+    printWindow.document.write(`<!doctype html>
+      <html><head><meta charset="utf-8"><title>Inventory report</title>
+      <style>
+        @page { size: landscape; margin: 14mm; }
+        body { color: #293d34; font: 12px Arial, sans-serif; }
+        h1 { margin: 0 0 5px; font-size: 20px; }
+        p { margin: 0 0 16px; color: #65756d; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 8px; border: 1px solid #dfe7e2; text-align: left; }
+        th { background: #edf4f0; }
+        td img { width: 34px; height: 34px; margin-right: 8px; object-fit: cover; vertical-align: middle; }
+      </style></head><body>
+      <h1>Inventory report</h1>
+      <p>${visibleItems.length} product-branch records · ${new Date().toLocaleDateString()}</p>
+      <table><thead><tr><th>Product</th><th>SKU</th><th>Branch</th><th>Available</th><th>Minimum</th><th>Status</th><th>Input tax</th><th>Estimated value</th></tr></thead>
+      <tbody>${rows}</tbody></table></body></html>`)
+    printWindow.document.close()
+  }
 
   if (showOpeningStock) {
     return (
@@ -141,7 +233,7 @@ export default function InventoryManagement({
     <section className="inventory-page">
       <header className="inventory-heading">
         <div className="inventory-title">
-          <span className="inventory-eyebrow">{bengali ? 'স্টক ব্যবস্থাপনা' : 'STOCK MANAGEMENT'}</span>
+          <span className="inventory-eyebrow">{bengali ? 'ব্যবসার ইনভেন্টরি' : 'BUSINESS INVENTORY'}</span>
           <h1><Boxes size={25} />{bengali ? 'ইনভেন্টরি' : 'Inventory'}</h1>
           <p>
             {bengali
@@ -161,32 +253,26 @@ export default function InventoryManagement({
         )}
       </header>
 
-      <div className="inventory-note">
-        {bengali
-          ? 'স্টকের ফিল্টার নির্বাচিত কর-অবস্থার অবশিষ্ট ক্রয় স্টক ও তার মূল্য দেখায়। পুরোনো ক্রয় ও অন্য স্টকের কর-অবস্থা জানা না থাকলে “সব স্টক”-এ থাকে; উপরের সারাংশ সব স্টকের।'
-          : 'The tax filter shows remaining purchase stock and value for the selected treatment. Older purchases and other stock without a saved treatment remain in All; summary cards always show all stock.'}
-      </div>
-
       {error && <div className="inventory-alert" role="alert">{error}</div>}
 
       <div className="inventory-summary">
-        <article className="inventory-summary-card">
+        <article className="inventory-summary-card inventory-summary-products">
           <span>{bengali ? 'ট্র্যাক করা পণ্য' : 'Tracked products'}</span>
           <strong>{summary.tracked_product_count.toLocaleString('en-IN')}</strong>
         </article>
-        <article className="inventory-summary-card">
+        <article className="inventory-summary-card inventory-summary-instock">
           <span>{bengali ? 'পর্যাপ্ত স্টক' : 'In stock'}</span>
           <strong className="inventory-count-good">{summary.in_stock_count.toLocaleString('en-IN')}</strong>
         </article>
-        <article className="inventory-summary-card">
+        <article className="inventory-summary-card inventory-summary-low">
           <span>{bengali ? 'কম স্টক' : 'Low stock'}</span>
           <strong className="inventory-count-low">{summary.low_stock_count.toLocaleString('en-IN')}</strong>
         </article>
-        <article className="inventory-summary-card">
+        <article className="inventory-summary-card inventory-summary-out">
           <span>{bengali ? 'স্টক শেষ' : 'Out of stock'}</span>
           <strong className="inventory-count-out">{summary.out_of_stock_count.toLocaleString('en-IN')}</strong>
         </article>
-        <article className="inventory-summary-card inventory-value-card">
+        <article className="inventory-summary-card inventory-value-card inventory-summary-value">
           <span>{bengali ? 'আনুমানিক ক্রয়মূল্য' : 'Estimated purchase value'}</span>
           <strong>{formatCurrency(summary.estimated_purchase_value)}</strong>
         </article>
@@ -194,15 +280,8 @@ export default function InventoryManagement({
 
       <div className="inventory-list-card">
         <div className="inventory-list-heading">
-          <div>
-            <h2>{bengali ? 'স্টক তালিকা' : 'Stock Overview'}</h2>
-            <p>
-              {bengali
-                  ? `${visibleItems.length.toLocaleString('en-IN')}টি পণ্য-শাখা রেকর্ড দেখানো হচ্ছে`
-                  : `${visibleItems.length.toLocaleString('en-IN')} product-branch records shown`}
-            </p>
-          </div>
-          <div className="inventory-filters">
+          <div className="inventory-toolbar">
+            <div className="inventory-filters">
             <label className="inventory-search">
               <Search size={16} aria-hidden="true" />
               <input
@@ -212,30 +291,96 @@ export default function InventoryManagement({
                 placeholder={bengali ? 'পণ্য বা শাখা খুঁজুন' : 'Search product or branch'}
               />
             </label>
-            <select
-              aria-label={bengali ? 'স্টকের অবস্থা' : 'Stock status'}
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+            <div
+              className="sales-status-tabs inventory-status-tabs"
+              role="group"
+              aria-label={bengali ? 'স্টকের অবস্থা ফিল্টার' : 'Filter inventory status'}
             >
-              <option value="all">{bengali ? 'সব অবস্থা' : 'All statuses'}</option>
-              <option value="in_stock">{bengali ? 'পর্যাপ্ত' : 'In stock'}</option>
-              <option value="low_stock">{bengali ? 'কম স্টক' : 'Low stock'}</option>
-              <option value="out_of_stock">{bengali ? 'স্টক শেষ' : 'Out of stock'}</option>
-            </select>
-            <select
+              <button type="button" className={statusFilter === 'all' ? 'active' : ''} onClick={() => setStatusFilter('all')}>
+                {bengali ? 'সব অবস্থা' : 'All statuses'}
+              </button>
+              <button type="button" className={statusFilter === 'in_stock' ? 'active' : ''} onClick={() => setStatusFilter('in_stock')}>
+                {bengali ? 'পর্যাপ্ত' : 'In stock'}
+              </button>
+              <button type="button" className={statusFilter === 'low_stock' ? 'active' : ''} onClick={() => setStatusFilter('low_stock')}>
+                {bengali ? 'কম স্টক' : 'Low stock'}
+              </button>
+              <button type="button" className={statusFilter === 'out_of_stock' ? 'active' : ''} onClick={() => setStatusFilter('out_of_stock')}>
+                {bengali ? 'স্টক শেষ' : 'Out of stock'}
+              </button>
+            </div>
+            <div
+              className="sales-status-tabs inventory-status-tabs inventory-tax-tabs"
+              role="group"
               aria-label={bengali ? 'ইনপুট কর অনুযায়ী স্টক ফিল্টার' : 'Filter stock by input tax treatment'}
-              value={taxTreatmentFilter}
-              onChange={(event) => {
-                const value = event.target.value
-                if (value === 'all' || value === 'recoverable' || value === 'nonrecoverable') {
-                  setTaxTreatmentFilter(value)
-                }
+            >
+              <button
+                type="button"
+                className={taxTreatmentFilter === 'all' ? 'active' : ''}
+                onClick={() => setTaxTreatmentFilter('all')}
+              >
+                {bengali ? 'সব' : 'All'}
+              </button>
+              <button
+                type="button"
+                className={taxTreatmentFilter === 'recoverable' ? 'active' : ''}
+                onClick={() => setTaxTreatmentFilter('recoverable')}
+              >
+                {bengali ? 'কর পুনরুদ্ধারযোগ্য' : 'Tax recoverable'}
+              </button>
+              <button
+                type="button"
+                className={taxTreatmentFilter === 'nonrecoverable' ? 'active' : ''}
+                onClick={() => setTaxTreatmentFilter('nonrecoverable')}
+              >
+                {bengali ? 'কর পুনরুদ্ধারযোগ্য নয়' : 'Non-recoverable'}
+              </button>
+            </div>
+            <div className="inventory-view-toggle" role="group" aria-label={bengali ? 'ইনভেন্টরি ভিউ' : 'Inventory view'}>
+              <button
+                type="button"
+                className={inventoryView === 'line' ? 'active' : ''}
+                onClick={() => setInventoryView('line')}
+                aria-label={bengali ? 'লাইন ভিউ' : 'Line view'}
+                aria-pressed={inventoryView === 'line'}
+                title={bengali ? 'লাইন ভিউ' : 'Line view'}
+              >
+                <List size={15} />
+              </button>
+              <button
+                type="button"
+                className={inventoryView === 'card' ? 'active' : ''}
+                onClick={() => setInventoryView('card')}
+                aria-label={bengali ? 'কার্ড ভিউ' : 'Card view'}
+                aria-pressed={inventoryView === 'card'}
+                title={bengali ? 'কার্ড ভিউ' : 'Card view'}
+              >
+                <Grid3X3 size={15} />
+              </button>
+            </div>
+            <button
+              type="button"
+              className="inventory-filter-clear"
+              disabled={!searchText && statusFilter === 'all' && taxTreatmentFilter === 'all'}
+              onClick={() => {
+                setSearchText('')
+                setStatusFilter('all')
+                setTaxTreatmentFilter('all')
               }}
             >
-              <option value="all">{bengali ? 'সব স্টক' : 'All'}</option>
-              <option value="recoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য' : 'Input tax recoverable'}</option>
-              <option value="nonrecoverable">{bengali ? 'ইনপুট কর পুনরুদ্ধারযোগ্য নয়' : 'Input tax non-recoverable'}</option>
-            </select>
+              {bengali ? 'মুছুন' : 'Clear'}
+            </button>
+            </div>
+            <div className="inventory-report-actions">
+              <button type="button" className="inventory-report-button" onClick={downloadExcelCsv} disabled={loading || visibleItems.length === 0}>
+                <Download size={15} />
+                {bengali ? 'Excel CSV' : 'Excel CSV'}
+              </button>
+              <button type="button" className="inventory-report-button" onClick={printPdfReport} disabled={loading || visibleItems.length === 0}>
+                <Printer size={15} />
+                PDF
+              </button>
+            </div>
           </div>
         </div>
 
@@ -247,7 +392,62 @@ export default function InventoryManagement({
               ? (bengali
                 ? 'কোনো সক্রিয় ইনভেন্টরি-ট্র্যাক করা পণ্য নেই। আগে পণ্য যোগ করুন।'
                 : 'No active inventory-tracked products found. Add products first.')
-              : (bengali ? 'কোনো ফলাফল পাওয়া যায়নি।' : 'No inventory rows match your filters.')}
+              : taxTreatmentFilter === 'recoverable'
+                ? (bengali
+                  ? 'নির্বাচিত ফিল্টারে ইনপুট কর পুনরুদ্ধারযোগ্য হিসেবে চিহ্নিত কোনো স্টক নেই।'
+                  : 'No stock marked input tax recoverable matches the current filters.')
+                : taxTreatmentFilter === 'nonrecoverable'
+                  ? (bengali
+                    ? 'নির্বাচিত ফিল্টারে ইনপুট কর পুনরুদ্ধারযোগ্য নয় হিসেবে চিহ্নিত কোনো স্টক নেই।'
+                    : 'No stock marked input tax non-recoverable matches the current filters.')
+                  : (bengali ? 'কোনো ফলাফল পাওয়া যায়নি।' : 'No inventory rows match your filters.')}
+          </div>
+        ) : inventoryView === 'card' ? (
+          <div className="inventory-card-grid">
+            {visibleItems.map((item) => (
+              <article className="inventory-item-card" key={`${item.branch_id}:${item.product_id}`}>
+                <div className="inventory-item-card-heading">
+                  <div className="inventory-item-card-identity">
+                    <div className="inventory-product-image">
+                      {item.primary_image_url
+                        ? <img src={item.primary_image_url} alt={item.product_name} loading="lazy" />
+                        : <Boxes size={18} aria-hidden="true" />}
+                    </div>
+                    <div className="inventory-item-card-name">
+                      <strong>{item.product_name}</strong>
+                      <span>
+                        {!item.is_active ? (bengali ? 'নিষ্ক্রিয়' : 'Inactive') : ''}
+                        {!item.is_active && item.sku ? ' · ' : ''}
+                        {item.sku ? `SKU: ${item.sku}` : (bengali ? 'SKU নেই' : 'No SKU')}
+                        {item.barcode ? ` · ${bengali ? 'বারকোড' : 'Barcode'}: ${item.barcode}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <span className={`inventory-status ${item.stock_status}`}>
+                    {statusLabel(item.stock_status)}
+                  </span>
+                </div>
+                <div className="inventory-item-card-branch">{item.branch_name}</div>
+                <div className="inventory-item-card-metrics">
+                  <div>
+                    <span>{bengali ? 'বর্তমান স্টক' : 'Available'}</span>
+                    <strong>{formatQuantity(
+                      quantityForTaxFilter(item, taxTreatmentFilter),
+                      item.unit_symbol,
+                      item.decimal_places,
+                    )}</strong>
+                  </div>
+                  <div>
+                    <span>{bengali ? 'ন্যূনতম স্টক' : 'Minimum'}</span>
+                    <strong>{formatQuantity(item.min_stock_level, item.unit_symbol, item.decimal_places)}</strong>
+                  </div>
+                </div>
+                <div className="inventory-item-card-value">
+                  <span>{bengali ? 'আনুমানিক মূল্য' : 'Est. value'}</span>
+                  <strong>{formatCurrency(valueForTaxFilter(item, taxTreatmentFilter))}</strong>
+                </div>
+              </article>
+            ))}
           </div>
         ) : (
           <div className="inventory-table-wrap">
@@ -266,13 +466,22 @@ export default function InventoryManagement({
                 {visibleItems.map((item) => (
                   <tr key={`${item.branch_id}:${item.product_id}`}>
                     <td>
-                      <strong>{item.product_name}</strong>
-                      <span className="inventory-product-meta">
-                        {!item.is_active ? (bengali ? 'নিষ্ক্রিয়' : 'Inactive') : ''}
-                        {!item.is_active && item.sku ? ' · ' : ''}
-                        {item.sku ? `SKU: ${item.sku}` : (bengali ? 'SKU নেই' : 'No SKU')}
-                        {item.barcode ? ` · ${bengali ? 'বারকোড' : 'Barcode'}: ${item.barcode}` : ''}
-                      </span>
+                      <div className="inventory-product-cell">
+                        <div className="inventory-product-image">
+                          {item.primary_image_url
+                            ? <img src={item.primary_image_url} alt={item.product_name} loading="lazy" />
+                            : <Boxes size={18} aria-hidden="true" />}
+                        </div>
+                        <div className="inventory-product-copy">
+                          <strong>{item.product_name}</strong>
+                          <span className="inventory-product-meta">
+                            {!item.is_active ? (bengali ? 'নিষ্ক্রিয়' : 'Inactive') : ''}
+                            {!item.is_active && item.sku ? ' · ' : ''}
+                            {item.sku ? `SKU: ${item.sku}` : (bengali ? 'SKU নেই' : 'No SKU')}
+                            {item.barcode ? ` · ${bengali ? 'বারকোড' : 'Barcode'}: ${item.barcode}` : ''}
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td>{item.branch_name}</td>
                     <td className="inventory-quantity">

@@ -67,6 +67,9 @@ export interface Sale {
   customer_phone_snapshot: string | null
   customer_gstin_snapshot: string | null
   shop_name_snapshot: string
+  shop_address_snapshot?: string | null
+  shop_gstin_snapshot?: string | null
+  notes?: string | null
   items: SaleItem[]
 }
 export interface SaleListItem {

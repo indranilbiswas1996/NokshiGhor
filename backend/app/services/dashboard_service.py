@@ -20,7 +20,14 @@ def get_dashboard_summary(
     branch_id: UUID | None,
 ):
     try:
-        return db.execute(
+        params = {
+            "user_id": str(user_id),
+            "business_id": str(business_id),
+            "from_date": from_date.isoformat(),
+            "to_date": to_date.isoformat(),
+            "branch_id": str(branch_id) if branch_id else None,
+        }
+        result = db.execute(
             text("""
                 SELECT public.fn_get_dashboard_summary(
                     CAST(:user_id AS UUID),
@@ -30,14 +37,47 @@ def get_dashboard_summary(
                     CAST(:branch_id AS UUID)
                 )
             """),
+            params,
+        ).scalar_one()
+        result["top_products"] = db.execute(
+            text("""
+                SELECT public.fn_get_dashboard_top_products(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:from_date AS DATE),
+                    CAST(:to_date AS DATE),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            params,
+        ).scalar_one() or []
+        result["low_stock_products"] = db.execute(
+            text("""
+                SELECT public.fn_get_dashboard_low_stock_products(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
             {
                 "user_id": str(user_id),
                 "business_id": str(business_id),
-                "from_date": from_date.isoformat(),
-                "to_date": to_date.isoformat(),
                 "branch_id": str(branch_id) if branch_id else None,
             },
-        ).scalar_one()
+        ).scalar_one() or []
+        result["payment_methods"] = db.execute(
+            text("""
+                SELECT public.fn_get_dashboard_payment_methods(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:from_date AS DATE),
+                    CAST(:to_date AS DATE),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            params,
+        ).scalar_one() or []
+        return result
     except SQLAlchemyError as exc:
         db.rollback()
         original_error = getattr(exc, "orig", None)

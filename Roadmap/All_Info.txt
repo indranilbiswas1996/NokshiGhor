@@ -79,3 +79,15 @@ Inventory operations: Apply conversions to adjustments, transfers, returns, and 
 Reports and valuation: Track stock consistently in the base unit, with optional converted-unit displays.
 Backend and database: Store unit conversions and ensure stock changes happen correctly and atomically.
 For example, a standard 100-meter roll can use a fixed conversion; a roll of unknown length needs its length recorded when received.
+
+**********************************************************
+Need to development
+Customer credit outstanding and supplier payments due
+Sell page
+Invoice printing
+Payment
+Warehouse
+Tax part
+Reports
+Tax Calculation
+Settings & Reports
