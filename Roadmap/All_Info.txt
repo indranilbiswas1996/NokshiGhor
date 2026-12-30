@@ -85,9 +85,10 @@ Need to development
 Customer credit outstanding and supplier payments due
 Sell page
 Invoice printing
-Payment
+Payment : Pre filled Amount QR for payment
 Warehouse
 Tax part
 Reports
 Tax Calculation
 Settings & Reports
+Data syncup if devices connected with bluetooth or same wifi or hotspot
