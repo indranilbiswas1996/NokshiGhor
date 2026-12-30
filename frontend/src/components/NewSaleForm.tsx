@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,7 +17,6 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { inventoryApi } from '../api/inventory'
 import { salesApi } from '../api/sales'
 import './NewSaleForm.css'
 import type {
@@ -24,6 +24,7 @@ import type {
   SalesCustomer,
   SaleCheckoutRequest,
   SalesWarehouse,
+  SalesWarehouseStock,
   SaleCreateRequest,
   SalesPaymentMethod,
 } from '../types/sales'
@@ -31,13 +32,18 @@ import type {
 interface SaleLine {
   id: number
   product_id: string
+  warehouse_id: string | null
   quantity: string
   unit_price: number
   discount_amount: string
 }
 
+const ALL_WAREHOUSES_ID = 'all'
+
 interface Props {
   branchId: string | null
+  businessName?: string
+  businessUpiId?: string
   onCancel: () => void
   onCreated: () => void
 }
@@ -83,14 +89,23 @@ function ProductCardImage({ product }: { product: SalesProduct }) {
   )
 }
 
-export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
+export default function NewSaleForm({
+  branchId,
+  businessName = '',
+  businessUpiId = '',
+  onCancel,
+  onCreated,
+}: Props) {
   const [products, setProducts] = useState<SalesProduct[]>([])
   const [customers, setCustomers] = useState<SalesCustomer[]>([])
   const [paymentMethods, setPaymentMethods] = useState<SalesPaymentMethod[]>([])
   const [warehouses, setWarehouses] = useState<SalesWarehouse[]>([])
+  const [warehouseStocks, setWarehouseStocks] = useState<SalesWarehouseStock[]>([])
   const [warehouseId, setWarehouseId] = useState('')
+  const [pendingWarehouseProduct, setPendingWarehouseProduct] = useState<SalesProduct | null>(null)
   const [paymentMethodId, setPaymentMethodId] = useState('')
   const [paymentAmount, setPaymentAmount] = useState('auto')
+  const [upiQrOpen, setUpiQrOpen] = useState(false)
   const [dueDate, setDueDate] = useState('')
   const [walkInName, setWalkInName] = useState('')
   const [walkInPhone, setWalkInPhone] = useState('')
@@ -102,7 +117,6 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
   const [transactionReference, setTransactionReference] = useState('')
   const [lines, setLines] = useState<SaleLine[]>([])
   const linesRef = useRef<SaleLine[]>([])
-  const [stockByProduct, setStockByProduct] = useState<Map<string, number>>(new Map())
   const [stockLoading, setStockLoading] = useState(true)
   const [stockError, setStockError] = useState('')
   const [productFilter, setProductFilter] = useState<'all' | 'available' | 'out_of_stock'>('all')
@@ -141,20 +155,24 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
 
     const loadReferences = async () => {
       setLoading(true)
+      setStockLoading(true)
+      setStockError('')
       setError('')
 
       try {
-        const [productData, customerData, warehouseData, paymentMethodData] = await Promise.all([
+        const [productData, customerData, warehouseData, paymentMethodData, warehouseStockData] = await Promise.all([
           salesApi.getSalesProducts(),
           salesApi.getSalesCustomers(),
           salesApi.getSalesWarehouses(),
           salesApi.getSalesPaymentMethods(),
+          salesApi.getSalesWarehouseStock(branchId),
         ])
 
         if (ignore) return
 
         setProducts(productData)
         setCustomers(customerData)
+        setWarehouseStocks(warehouseStockData)
         setPaymentMethods(paymentMethodData)
         setPaymentMethodId(
           paymentMethodData.find((method) => method.method_code === 'cash')?.id
@@ -177,10 +195,14 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       } catch (err) {
         console.error('Sales reference loading failed:', err)
         if (!ignore) {
+          setStockError('Unable to verify warehouse stock. Inventory products are hidden until stock can be checked.')
           setError('Unable to load products or business references. Please try again.')
         }
       } finally {
-        if (!ignore) setLoading(false)
+        if (!ignore) {
+          setLoading(false)
+          setStockLoading(false)
+        }
       }
     }
 
@@ -191,38 +213,40 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     }
   }, [branchId])
 
-  useEffect(() => {
-    let ignore = false
-    setStockLoading(true)
-    setStockError('')
+  const activeSaleBranchId = useMemo(() => {
+    const sourceLine = lines.find((line) => line.warehouse_id)
+    return warehouses.find((warehouse) => warehouse.id === sourceLine?.warehouse_id)?.branch_id ?? null
+  }, [lines, warehouses])
 
-    void inventoryApi.getInventory(branchId)
-      .then(({ items }) => {
-        if (ignore) return
-        const stock = new Map<string, number>()
-        for (const item of items) {
-          stock.set(
-            item.product_id,
-            (stock.get(item.product_id) ?? 0) + Number(item.available_quantity),
-          )
-        }
-        setStockByProduct(stock)
-      })
-      .catch((caught: unknown) => {
-        console.error('POS inventory loading failed:', caught)
-        if (!ignore) {
-          setStockByProduct(new Map())
-          setStockError('Unable to verify stock. Inventory products are hidden until stock can be checked.')
-        }
-      })
-      .finally(() => {
-        if (!ignore) setStockLoading(false)
-      })
-
-    return () => {
-      ignore = true
+  const stockRowsByProduct = useMemo(() => {
+    const stockRows = new Map<string, SalesWarehouseStock[]>()
+    for (const row of warehouseStocks) {
+      if (activeSaleBranchId && row.branch_id !== activeSaleBranchId) continue
+      const currentRows = stockRows.get(row.product_id) ?? []
+      currentRows.push(row)
+      stockRows.set(row.product_id, currentRows)
     }
-  }, [branchId])
+    return stockRows
+  }, [activeSaleBranchId, warehouseStocks])
+
+  const totalStockByProduct = useMemo(() => {
+    const stock = new Map<string, number>()
+    for (const row of warehouseStocks) {
+      if (activeSaleBranchId && row.branch_id !== activeSaleBranchId) continue
+      stock.set(row.product_id, (stock.get(row.product_id) ?? 0) + Number(row.available_quantity))
+    }
+    return stock
+  }, [activeSaleBranchId, warehouseStocks])
+
+  const stockByProduct = useMemo(() => {
+    const stock = new Map<string, number>()
+    for (const row of warehouseStocks) {
+      if (activeSaleBranchId && row.branch_id !== activeSaleBranchId) continue
+      if (warehouseId !== ALL_WAREHOUSES_ID && row.warehouse_id !== warehouseId) continue
+      stock.set(row.product_id, (stock.get(row.product_id) ?? 0) + Number(row.available_quantity))
+    }
+    return stock
+  }, [activeSaleBranchId, warehouseId, warehouseStocks])
 
   const selectedProducts = lines
     .map((line) => products.find((product) => product.id === line.product_id))
@@ -274,6 +298,42 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     : paymentAmount === 'auto'
       ? totals.total
       : Number(paymentAmount) || 0
+  const isUpiPayment = paymentMethods.find((method) => method.id === paymentMethodId)
+    ?.method_code.toLocaleLowerCase() === 'upi'
+  const upiPaymentUri = useMemo(() => {
+    const payeeAddress = businessUpiId.trim()
+    if (!payeeAddress || paidNow <= 0) return ''
+
+    const parameters = new URLSearchParams({
+      pa: payeeAddress,
+      pn: businessName.trim() || 'Business',
+      am: paidNow.toFixed(2),
+      cu: 'INR',
+      tn: 'Sale payment',
+    })
+    return `upi://pay?${parameters.toString()}`
+  }, [businessName, businessUpiId, paidNow])
+  useEffect(() => {
+    if (!upiQrOpen) return
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUpiQrOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [upiQrOpen])
+
+  useEffect(() => {
+    if (!isUpiPayment) setUpiQrOpen(false)
+  }, [isUpiPayment])
+  useEffect(() => {
+    if (!pendingWarehouseProduct) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingWarehouseProduct(null)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [pendingWarehouseProduct])
   const balanceDue = Math.max(0, totals.total - paidNow)
   const productCategories = useMemo(() => {
     const categories = new Map<string, string>()
@@ -309,8 +369,9 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       const availableQuantity = stockByProduct.get(product.id) ?? 0
       if (productFilter === 'out_of_stock') return availableQuantity <= 0
       return availableQuantity > 0
+        || (Boolean(query) && (totalStockByProduct.get(product.id) ?? 0) > 0)
     })
-  }, [productFilter, products, scanInput, selectedCategoryId, stockByProduct, stockError, stockLoading])
+  }, [productFilter, products, scanInput, selectedCategoryId, stockByProduct, stockError, stockLoading, totalStockByProduct])
 
   const updateLine = (id: number, changes: Partial<SaleLine>) => {
     const currentLines = linesRef.current
@@ -320,7 +381,11 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     if (existingLine && changes.quantity !== undefined) {
       const product = products.find((item) => item.id === existingLine.product_id)
       if (product?.track_inventory && !stockLoading && !stockError) {
-        const availableQuantity = stockByProduct.get(product.id) ?? 0
+        const availableQuantity = existingLine.warehouse_id
+          ? Number(stockRowsByProduct.get(product.id)?.find(
+              (row) => row.warehouse_id === existingLine.warehouse_id,
+            )?.available_quantity ?? 0)
+          : 0
         const requestedQuantity = Number(changes.quantity)
         if (Number.isFinite(requestedQuantity) && requestedQuantity > availableQuantity) {
           lineChanges = { ...changes, quantity: String(availableQuantity) }
@@ -345,7 +410,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     setLines(nextLines)
   }
 
-  const addProductToCart = useCallback((product: SalesProduct) => {
+  const addProductToCart = useCallback((product: SalesProduct, chosenWarehouseId?: string) => {
     if (product.track_inventory && stockLoading) {
       showCartNotice('Checking stock. Please try adding this item again in a moment.', 'warning')
       return false
@@ -355,18 +420,50 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       return false
     }
 
-    const currentLines = linesRef.current
-    const existingLine = currentLines.find((line) => line.product_id === product.id)
-    const currentQuantity = Number(existingLine?.quantity) || 0
-    const availableQuantity = stockByProduct.get(product.id) ?? 0
+    const availableSources = (stockRowsByProduct.get(product.id) ?? [])
+      .filter((row) => Number(row.available_quantity) > 0)
+    let lineWarehouseId: string | null = product.track_inventory
+      ? chosenWarehouseId ?? null
+      : warehouseId === ALL_WAREHOUSES_ID ? null : warehouseId || null
 
-    if (product.track_inventory && availableQuantity <= 0) {
-      showCartNotice(`${product.product_name} is out of stock.`, 'warning')
-      return false
+    if (product.track_inventory && !lineWarehouseId) {
+      if (warehouseId === ALL_WAREHOUSES_ID) {
+        if (availableSources.length > 1) {
+          setError('')
+          setPendingWarehouseProduct(product)
+          return true
+        }
+        if (availableSources.length === 1) {
+          lineWarehouseId = availableSources[0].warehouse_id
+        }
+      } else {
+        const selectedWarehouseSource = availableSources.find((row) => row.warehouse_id === warehouseId)
+        if (selectedWarehouseSource) lineWarehouseId = selectedWarehouseSource.warehouse_id
+        else if (availableSources.length > 0) {
+          setError('')
+          setPendingWarehouseProduct(product)
+          return true
+        }
+      }
+
+      if (!lineWarehouseId) {
+        showCartNotice(`${product.product_name} is out of stock in all available warehouses.`, 'warning')
+        return false
+      }
     }
+
+    const currentLines = linesRef.current
+    const existingLine = currentLines.find((line) => (
+      line.product_id === product.id && line.warehouse_id === lineWarehouseId
+    ))
+    const currentQuantity = Number(existingLine?.quantity) || 0
+    const availableQuantity = product.track_inventory
+      ? Number(availableSources.find((row) => row.warehouse_id === lineWarehouseId)?.available_quantity ?? 0)
+      : Number.POSITIVE_INFINITY
+
     if (product.track_inventory && currentQuantity + 1 > availableQuantity) {
       showCartNotice(
-        `Only ${availableQuantity} ${product.unit_symbol} available for ${product.product_name}.`,
+        `Only ${availableQuantity} ${product.unit_symbol} available in the selected warehouse for ${product.product_name}.`,
         'warning',
       )
       return false
@@ -384,6 +481,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
         {
           id: nextLineIdRef.current,
           product_id: product.id,
+          warehouse_id: lineWarehouseId,
           quantity: '1',
           unit_price: product.selling_price,
           discount_amount: '0',
@@ -396,7 +494,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
     setLines(nextLines)
     setError('')
     return true
-  }, [showCartNotice, stockByProduct, stockError, stockLoading])
+  }, [showCartNotice, stockError, stockLoading, stockRowsByProduct, warehouseId])
 
   const applyScannedProductCode = useCallback((scannedValue: string): boolean => {
     const trimmedCode = scannedValue.trim()
@@ -546,10 +644,25 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       return
     }
 
+    if (lines.some((line) => {
+      const product = products.find((item) => item.id === line.product_id)
+      return product?.track_inventory && !line.warehouse_id
+    })) {
+      setError('Choose a warehouse for every inventory product in the cart.')
+      return
+    }
+
+    const headerWarehouseId = warehouseId === ALL_WAREHOUSES_ID
+      ? lines.find((line) => line.warehouse_id)?.warehouse_id
+        ?? warehouses.find((warehouse) => warehouse.is_default)?.id
+        ?? warehouses[0]?.id
+        ?? null
+      : warehouseId || null
+
     const payload: SaleCreateRequest = {
       branch_id: branchId,
       customer_id: selectedCustomer?.id ?? null,
-      warehouse_id: warehouseId || null,
+      warehouse_id: headerWarehouseId,
       walk_in_customer_name: isWalkIn ? walkInName.trim() || null : null,
       walk_in_customer_phone: isWalkIn ? walkInPhone.trim() || null : null,
       discount_amount: 0,
@@ -558,6 +671,7 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
       notes: notes.trim() || null,
       items: lines.map((line) => ({
         product_id: line.product_id,
+        warehouse_id: line.warehouse_id,
         quantity: Number(line.quantity),
         unit_price: line.unit_price,
         discount_amount: Number(line.discount_amount) || 0,
@@ -663,6 +777,139 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
         event.preventDefault()
         void handleSubmit('checkout')
       }}>
+        <section className="pos-sale-context" aria-label="Customer and warehouse details">
+          <label className="pos-field">
+            <span><UserRound size={15} /> Customer mobile <small>Optional · 10 digits</small></span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={16}
+              placeholder="Enter mobile number"
+              value={walkInPhone}
+              onChange={(event) => {
+                const nextPhone = normalizeMobileInput(event.target.value)
+                const normalizedPhone = normalizeIndianMobile(nextPhone)
+                const matches = normalizedPhone
+                  ? customers.filter((customer) => normalizeIndianMobile(customer.phone) === normalizedPhone)
+                  : []
+                const nextCustomer = matches.length === 1 ? matches[0] : undefined
+                const previousNormalizedPhone = normalizeIndianMobile(walkInPhone)
+                const requestId = ++previousSaleNameLookupRequestRef.current
+                setWalkInPhone(nextPhone)
+                setPaymentAmount('auto')
+                if (previousNormalizedPhone && previousNormalizedPhone !== normalizedPhone) {
+                  setWalkInName('')
+                }
+                if (nextCustomer) setWalkInName('')
+                const nextDueDate = new Date()
+                nextDueDate.setDate(nextDueDate.getDate() + (nextCustomer?.credit_days ?? 0))
+                setDueDate(nextCustomer ? toDateInput(nextDueDate) : '')
+
+                if (normalizedPhone && matches.length === 0) {
+                  setPreviousSaleNameLookup({ phone: normalizedPhone, status: 'loading' })
+                  void salesApi.getPreviousSaleCustomerName(normalizedPhone)
+                    .then((name) => {
+                      if (previousSaleNameLookupRequestRef.current !== requestId) return
+                      setPreviousSaleNameLookup({
+                        phone: normalizedPhone,
+                        status: name ? 'found' : 'not_found',
+                      })
+                      if (name) setWalkInName(name)
+                    })
+                    .catch((caught: unknown) => {
+                      if (previousSaleNameLookupRequestRef.current !== requestId) return
+                      console.error('Previous sale customer name lookup failed:', caught)
+                      setPreviousSaleNameLookup({ phone: normalizedPhone, status: 'error' })
+                    })
+                } else {
+                  setPreviousSaleNameLookup(null)
+                }
+              }}
+            />
+          </label>
+
+          {!duplicateCustomerPhone && (
+            <label className="pos-field">
+              <span>
+                Receipt name
+                <small>
+                  {selectedCustomer
+                    ? 'From customer record'
+                    : normalizedWalkInPhone
+                      ? 'Required when mobile number is provided'
+                      : currentPreviousSaleNameLookup?.status === 'found'
+                        ? 'From previous sale · editable'
+                        : currentPreviousSaleNameLookup?.status === 'loading'
+                          ? 'Checking previous sales'
+                          : 'Optional for walk-in / guest'}
+                </small>
+              </span>
+              <input
+                maxLength={200}
+                value={selectedCustomer?.customer_name ?? walkInName}
+                placeholder={selectedCustomer ? undefined : 'Enter name for receipt'}
+                readOnly={Boolean(selectedCustomer)}
+                disabled={currentPreviousSaleNameLookup?.status === 'loading'}
+                required={!selectedCustomer && Boolean(normalizedWalkInPhone)}
+                onChange={(event) => setWalkInName(event.target.value)}
+              />
+            </label>
+          )}
+
+          {selectedCustomer ? (
+            <div className="pos-customer-note">
+              <strong>{selectedCustomer.customer_name}</strong>
+              <span>{selectedCustomer.customer_type === 'business' ? 'Business customer' : 'Individual customer'}</span>
+              <span>Credit limit: ₹ {Number(selectedCustomer.credit_limit).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              {selectedCustomer.gstin && <span>GSTIN: {selectedCustomer.gstin}</span>}
+              <span>{selectedCustomer.credit_days} credit days</span>
+            </div>
+          ) : (
+            <div className="pos-customer-note">
+              <strong>
+                {duplicateCustomerPhone
+                  ? 'Duplicate mobile number'
+                  : currentPreviousSaleNameLookup?.status === 'found'
+                    ? 'Returning guest'
+                    : 'Walk-in / guest'}
+              </strong>
+              <span>
+                {duplicateCustomerPhone
+                  ? 'More than one customer uses this number. Update the customer records before continuing.'
+                  : walkInPhone && !normalizedWalkInPhone
+                    ? 'Enter a valid 10-digit Indian mobile number, or clear it for a guest sale.'
+                    : currentPreviousSaleNameLookup?.status === 'loading'
+                      ? 'Checking previous sales for this mobile number…'
+                      : currentPreviousSaleNameLookup?.status === 'found'
+                        ? 'Previous sale found. The receipt name was filled from the latest sale.'
+                        : currentPreviousSaleNameLookup?.status === 'error'
+                          ? 'Unable to check previous sales. Enter the receipt name manually.'
+                          : normalizedWalkInPhone
+                            ? 'No customer or previous sale found. This sale will be recorded as a guest sale.'
+                            : 'Leave the mobile number blank for a walk-in / guest sale.'}
+              </span>
+            </div>
+          )}
+
+          <label className="pos-field">
+            <span><Package size={15} /> Warehouse{warehouseRequired ? ' *' : ''}</span>
+            <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
+              <option value={ALL_WAREHOUSES_ID}>All warehouses</option>
+                <option value="">Select warehouse</option>
+              {warehouses.map((warehouse) => (
+                <option
+                  key={warehouse.id}
+                  value={warehouse.id}
+                  disabled={Boolean(activeSaleBranchId && warehouse.branch_id !== activeSaleBranchId)}
+                >
+                  {warehouse.warehouse_name} ({warehouse.warehouse_code})
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+
         <section className="pos-product-panel" aria-label="Product selection">
           <div className="pos-panel-heading">
             <div>
@@ -780,7 +1027,13 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
               </button>
             ))}
             <span className="pos-stock-status">
-              {stockLoading ? 'Checking stock…' : stockError ? 'Stock unavailable' : branchId ? 'Stock by selected branch' : 'Stock across branches'}
+              {stockLoading
+                ? 'Checking stock…'
+                : stockError
+                  ? 'Stock unavailable'
+                  : warehouseId === ALL_WAREHOUSES_ID
+                    ? 'Stock across all warehouses'
+                    : `Stock in ${warehouses.find((warehouse) => warehouse.id === warehouseId)?.warehouse_name ?? 'selected warehouse'}`}
             </span>
           </div>
 
@@ -788,20 +1041,27 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
             <div className="pos-product-grid">
               {filteredProducts.map((product) => {
                 const availableQuantity = stockByProduct.get(product.id) ?? 0
+                const totalAvailableQuantity = totalStockByProduct.get(product.id) ?? 0
+                const availableSources = stockRowsByProduct.get(product.id) ?? []
                 const hasStock = availableQuantity > 0
+                const hasOtherWarehouseStock = warehouseId !== ALL_WAREHOUSES_ID
+                  && availableQuantity <= 0
+                  && totalAvailableQuantity > 0
                 const isOutOfStock = product.track_inventory
                   && !stockLoading
                   && !stockError
-                  && !hasStock
+                  && totalAvailableQuantity <= 0
                 const stockLabel = !product.track_inventory
                   ? 'Non-stock item'
                   : stockLoading
                     ? 'Checking stock'
                     : stockError
                       ? 'Stock unavailable'
-                      : `${availableQuantity.toLocaleString('en-IN', {
-                        maximumFractionDigits: product.decimal_places,
-                      })} ${product.unit_symbol}`
+                      : hasOtherWarehouseStock
+                        ? `Available in ${availableSources.filter((source) => Number(source.available_quantity) > 0).map((source) => source.warehouse_name).join(', ')}`
+                        : `${availableQuantity.toLocaleString('en-IN', {
+                          maximumFractionDigits: product.decimal_places,
+                        })} ${product.unit_symbol}`
 
                 return (
                   <button
@@ -823,7 +1083,11 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
                     <span className="pos-product-card-footer">
                       <strong>₹ {Number(product.selling_price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
                       <span>
-                        {isOutOfStock ? 'Out of stock' : <><Plus size={14} /> Add</>}
+                        {isOutOfStock
+                          ? 'Out of stock'
+                          : hasOtherWarehouseStock || (warehouseId === ALL_WAREHOUSES_ID && availableSources.filter((source) => Number(source.available_quantity) > 0).length > 1)
+                            ? 'Choose warehouse'
+                            : <><Plus size={14} /> Add</>}
                       </span>
                     </span>
                   </button>
@@ -860,133 +1124,6 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
               <h2>Order summary</h2>
             </div>
             <span className="pos-cart-count">{lines.length}</span>
-          </div>
-
-          <div className="pos-checkout-fields">
-            <label className="pos-field">
-              <span><UserRound size={15} /> Customer mobile <small>Optional · 10 digits</small></span>
-              <input
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel-national"
-                maxLength={16}
-                placeholder="Enter mobile number"
-                value={walkInPhone}
-                onChange={(event) => {
-                  const nextPhone = normalizeMobileInput(event.target.value)
-                  const normalizedPhone = normalizeIndianMobile(nextPhone)
-                  const matches = normalizedPhone
-                    ? customers.filter((customer) => normalizeIndianMobile(customer.phone) === normalizedPhone)
-                    : []
-                  const nextCustomer = matches.length === 1 ? matches[0] : undefined
-                  const previousNormalizedPhone = normalizeIndianMobile(walkInPhone)
-                  const requestId = ++previousSaleNameLookupRequestRef.current
-                  setWalkInPhone(nextPhone)
-                  setPaymentAmount('auto')
-                  if (previousNormalizedPhone && previousNormalizedPhone !== normalizedPhone) {
-                    setWalkInName('')
-                  }
-                  if (nextCustomer) setWalkInName('')
-                  const nextDueDate = new Date()
-                  nextDueDate.setDate(nextDueDate.getDate() + (nextCustomer?.credit_days ?? 0))
-                  setDueDate(nextCustomer ? toDateInput(nextDueDate) : '')
-
-                  if (normalizedPhone && matches.length === 0) {
-                    setPreviousSaleNameLookup({ phone: normalizedPhone, status: 'loading' })
-                    void salesApi.getPreviousSaleCustomerName(normalizedPhone)
-                      .then((name) => {
-                        if (previousSaleNameLookupRequestRef.current !== requestId) return
-                        setPreviousSaleNameLookup({
-                          phone: normalizedPhone,
-                          status: name ? 'found' : 'not_found',
-                        })
-                        if (name) setWalkInName(name)
-                      })
-                      .catch((caught: unknown) => {
-                        if (previousSaleNameLookupRequestRef.current !== requestId) return
-                        console.error('Previous sale customer name lookup failed:', caught)
-                        setPreviousSaleNameLookup({ phone: normalizedPhone, status: 'error' })
-                      })
-                  } else {
-                    setPreviousSaleNameLookup(null)
-                  }
-                }}
-              />
-            </label>
-
-            <label className="pos-field">
-              <span><Package size={15} /> Warehouse{warehouseRequired ? ' *' : ''}</span>
-              <select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>
-                <option value="">Select warehouse</option>
-                {warehouses.map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>
-                    {warehouse.warehouse_name} ({warehouse.warehouse_code})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {selectedCustomer ? (
-              <div className="pos-customer-note">
-                <strong>{selectedCustomer.customer_name}</strong>
-                <span>{selectedCustomer.customer_type === 'business' ? 'Business customer' : 'Individual customer'}</span>
-                <span>Credit limit: ₹ {Number(selectedCustomer.credit_limit).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                {selectedCustomer.gstin && <span>GSTIN: {selectedCustomer.gstin}</span>}
-                <span>{selectedCustomer.credit_days} credit days</span>
-              </div>
-            ) : (
-              <div className="pos-customer-note">
-                <strong>
-                  {duplicateCustomerPhone
-                    ? 'Duplicate mobile number'
-                    : currentPreviousSaleNameLookup?.status === 'found'
-                      ? 'Returning guest'
-                      : 'Walk-in / guest'}
-                </strong>
-                <span>
-                  {duplicateCustomerPhone
-                    ? 'More than one customer uses this number. Update the customer records before continuing.'
-                    : walkInPhone && !normalizedWalkInPhone
-                      ? 'Enter a valid 10-digit Indian mobile number, or clear it for a guest sale.'
-                    : currentPreviousSaleNameLookup?.status === 'loading'
-                      ? 'Checking previous sales for this mobile number…'
-                      : currentPreviousSaleNameLookup?.status === 'found'
-                        ? 'Previous sale found. The receipt name was filled from the latest sale.'
-                        : currentPreviousSaleNameLookup?.status === 'error'
-                          ? 'Unable to check previous sales. Enter the receipt name manually.'
-                          : normalizedWalkInPhone
-                            ? 'No customer or previous sale found. This sale will be recorded as a guest sale.'
-                        : 'Leave the mobile number blank for a walk-in / guest sale.'}
-                </span>
-              </div>
-            )}
-            {!duplicateCustomerPhone && (
-              <label className="pos-field">
-                <span>
-                  Receipt name
-                  <small>
-                    {selectedCustomer
-                      ? 'From customer record'
-                      : normalizedWalkInPhone
-                        ? 'Required when mobile number is provided'
-                      : currentPreviousSaleNameLookup?.status === 'found'
-                        ? 'From previous sale · editable'
-                        : currentPreviousSaleNameLookup?.status === 'loading'
-                          ? 'Checking previous sales'
-                          : 'Optional for walk-in / guest'}
-                  </small>
-                </span>
-                <input
-                  maxLength={200}
-                  value={selectedCustomer?.customer_name ?? walkInName}
-                  placeholder={selectedCustomer ? undefined : 'Enter name for receipt'}
-                  readOnly={Boolean(selectedCustomer)}
-                  disabled={currentPreviousSaleNameLookup?.status === 'loading'}
-                  required={!selectedCustomer && Boolean(normalizedWalkInPhone)}
-                  onChange={(event) => setWalkInName(event.target.value)}
-                />
-              </label>
-            )}
           </div>
 
           <div className="pos-cart-heading">
@@ -1032,6 +1169,11 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
                     <div>
                       <strong>{product?.product_name ?? 'Unavailable product'}</strong>
                       <small>{product?.sku || product?.unit_symbol || '—'} · ₹ {line.unit_price.toFixed(2)} / {product?.unit_symbol ?? 'unit'}</small>
+                      {line.warehouse_id && (
+                        <small className="pos-cart-source">
+                          From {warehouses.find((warehouse) => warehouse.id === line.warehouse_id)?.warehouse_name ?? 'selected warehouse'}
+                        </small>
+                      )}
                     </div>
                     <button type="button" className="pos-remove-button" onClick={() => removeLine(line.id)} disabled={saving} aria-label={`Remove ${product?.product_name ?? 'item'}`}>
                       <Trash2 size={16} />
@@ -1121,7 +1263,12 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
                     type="button"
                     key={method.id}
                     className={`pos-payment-method${paymentMethodId === method.id ? ' selected' : ''}`}
-                    onClick={() => setPaymentMethodId(method.id)}
+                    onClick={() => {
+                      setPaymentMethodId(method.id)
+                      if (method.method_code.toLocaleLowerCase() === 'upi' && upiPaymentUri) {
+                        setUpiQrOpen(true)
+                      }
+                    }}
                     disabled={paidNow <= 0}
                     aria-pressed={paymentMethodId === method.id}
                   >
@@ -1152,6 +1299,12 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
               <span>Balance due <strong className={balanceDue > 0 ? 'has-balance' : ''}>₹ {balanceDue.toFixed(2)}</strong></span>
             </div>
 
+            {isUpiPayment && paidNow > 0 && !upiPaymentUri && (
+              <p className="pos-upi-setup" role="status">
+                Add the business UPI ID in Settings to generate a payment QR.
+              </p>
+            )}
+
             {balanceDue > 0 && (
               <label className="pos-field">
                 <span>Due date</span>
@@ -1171,6 +1324,50 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
             )}
           </div>
 
+          {isUpiPayment && upiQrOpen && upiPaymentUri && (
+            <div
+              className="pos-upi-modal-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setUpiQrOpen(false)
+              }}
+            >
+              <section
+                className="pos-upi-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="pos-upi-modal-title"
+              >
+                <header className="pos-upi-modal-header">
+                  <div>
+                    <span>UPI PAYMENT</span>
+                    <h2 id="pos-upi-modal-title">Scan to pay</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="pos-upi-modal-close"
+                    onClick={() => setUpiQrOpen(false)}
+                    aria-label="Close payment QR"
+                  ><X size={18} /></button>
+                </header>
+                <div className="pos-upi-modal-qr">
+                  <QRCodeSVG
+                    value={upiPaymentUri}
+                    size={240}
+                    level="M"
+                    includeMargin
+                    aria-label={`UPI payment QR for ₹ ${paidNow.toFixed(2)}`}
+                  />
+                </div>
+                <div className="pos-upi-modal-details">
+                  <strong>₹ {paidNow.toFixed(2)}</strong>
+                  <span>{businessName.trim() || 'Business'}</span>
+                  <small>{businessUpiId.trim()}</small>
+                  <p>The amount is included in the QR code.</p>
+                </div>
+              </section>
+            </div>
+          )}
+
           <label className="pos-field pos-notes-field">
             <span>Sale notes <small>Optional</small></span>
             <textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add a note to this sale..." />
@@ -1185,6 +1382,68 @@ export default function NewSaleForm({ branchId, onCancel, onCreated }: Props) {
             </button>
           </div>
         </aside>
+
+        {pendingWarehouseProduct && (
+          <div
+            className="pos-warehouse-modal-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPendingWarehouseProduct(null)
+            }}
+          >
+            <section
+              className="pos-warehouse-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="pos-warehouse-modal-title"
+            >
+              <header className="pos-warehouse-modal-header">
+                <div>
+                  <span>WAREHOUSE SOURCE</span>
+                  <h2 id="pos-warehouse-modal-title">Choose a warehouse</h2>
+                  <p>{pendingWarehouseProduct.product_name}</p>
+                </div>
+                <button
+                  type="button"
+                  className="pos-upi-modal-close"
+                  onClick={() => setPendingWarehouseProduct(null)}
+                  aria-label="Close warehouse chooser"
+                ><X size={18} /></button>
+              </header>
+              <div className="pos-warehouse-source-list">
+                {(stockRowsByProduct.get(pendingWarehouseProduct.id) ?? [])
+                  .filter((source) => Number(source.available_quantity) > 0)
+                  .map((source) => (
+                    <button
+                      key={source.warehouse_id}
+                      type="button"
+                      className="pos-warehouse-source-option"
+                      onClick={() => {
+                        const product = pendingWarehouseProduct
+                        setPendingWarehouseProduct(null)
+                        void addProductToCart(product, source.warehouse_id)
+                      }}
+                    >
+                      <span>
+                        <strong>{source.warehouse_name}</strong>
+                        <small>{source.warehouse_code || source.branch_name}</small>
+                      </span>
+                      <span className="pos-warehouse-source-quantity">
+                        {Number(source.available_quantity).toLocaleString('en-IN', {
+                          maximumFractionDigits: pendingWarehouseProduct.decimal_places,
+                        })} {pendingWarehouseProduct.unit_symbol}
+                        <Plus size={15} />
+                      </span>
+                    </button>
+                  ))}
+              </div>
+              <button
+                type="button"
+                className="pos-warehouse-modal-cancel"
+                onClick={() => setPendingWarehouseProduct(null)}
+              >Cancel</button>
+            </section>
+          </div>
+        )}
       </form>
     </section>
   )

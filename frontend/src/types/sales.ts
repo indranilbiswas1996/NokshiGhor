@@ -1,6 +1,7 @@
 
 export interface SaleItemCreate {
   product_id: string
+  warehouse_id?: string | null
   quantity: number
   unit_price?: number | null
   discount_amount?: number
@@ -147,4 +148,14 @@ export interface SalesWarehouse {
   warehouse_code: string
   is_default: boolean
   branch_id: string
+}
+
+export interface SalesWarehouseStock {
+  product_id: string
+  warehouse_id: string
+  warehouse_name: string
+  warehouse_code: string | null
+  branch_id: string
+  branch_name: string
+  available_quantity: number | string
 }

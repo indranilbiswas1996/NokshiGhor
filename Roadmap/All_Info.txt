@@ -84,10 +84,10 @@ For example, a standard 100-meter roll can use a fixed conversion; a roll of unk
 Need to development
 Customer credit outstanding and supplier payments due
 Sell page
+Show Warehouse count in Product & Inventory Page also
 Invoice printing
-Payment
-Warehouse
 Tax part
 Reports
 Tax Calculation
 Settings & Reports
+Data syncup if devices connected with bluetooth or same wifi or hotspot

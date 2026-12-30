@@ -1,0 +1,73 @@
+.warehouse-page { display: flex; width: 100%; min-width: 0; flex-direction: column; gap: 18px; }
+.warehouse-heading, .warehouse-heading-actions, .warehouse-table-heading, .warehouse-modal-header, .warehouse-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.warehouse-heading { align-items: center; padding: 18px 20px; border: 1px solid color-mix(in srgb, var(--accent, var(--theme-primary, #237b58)) 20%, white); border-left: 4px solid var(--accent, var(--theme-primary, #237b58)); border-radius: 12px; background: linear-gradient(115deg, color-mix(in srgb, var(--accent, var(--theme-primary, #237b58)) 15%, white), white 75%); }
+.warehouse-title { display: grid; gap: 5px; }
+.warehouse-heading h2 { display: flex; align-items: center; gap: 9px; margin: 0; color: #21352e; font-size: 22px; }
+.warehouse-heading p, .warehouse-table-heading p { margin: 0; color: #87958f; font-size: 11px; line-height: 1.5; }
+.warehouse-eyebrow { color: #43856b; font-size: 9px; font-weight: 800; letter-spacing: 0.12em; }
+.warehouse-heading-actions { flex: 0 0 auto; }
+.warehouse-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; }
+.warehouse-summary-card { display: grid; min-height: 70px; gap: 8px; padding: 13px; border: 1px solid #e5ece8; border-radius: 10px; background: #fff; }
+.warehouse-summary-card span { color: #7b8b83; font-size: 10px; }
+.warehouse-summary-card strong { color: #30443a; font-size: 18px; font-variant-numeric: tabular-nums; }
+.warehouse-summary-total { border-color: #cbdcf5; background: #eff5fd; }
+.warehouse-summary-total span, .warehouse-summary-total strong { color: #37649e; }
+.warehouse-summary-active { border-color: #cce7d7; background: #eff8f2; }
+.warehouse-summary-active span, .warehouse-summary-active strong { color: #26724b; }
+.warehouse-summary-inactive { border-color: #f0cece; background: #fff1f1; }
+.warehouse-summary-inactive span, .warehouse-summary-inactive strong { color: #a83e3e; }
+.warehouse-notice { margin: 0; }
+.warehouse-table-panel { padding: 0; overflow: hidden; }
+.warehouse-table-heading { padding: 17px 19px; border-bottom: 1px solid #edf1ee; }
+.warehouse-table-heading h3 { margin: 0 0 4px; color: #2a3b34; font-size: 13px; }
+.warehouse-table-scroll { width: 100%; overflow-x: auto; }
+.warehouse-table { width: 100%; min-width: 760px; border-collapse: collapse; text-align: left; }
+.warehouse-table th { padding: 10px 14px; background: #fafcfb; color: #8a9791; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.warehouse-table td { padding: 12px 14px; border-top: 1px solid #edf1ee; color: #5e6f67; font-size: 11px; vertical-align: middle; }
+.warehouse-name-cell { display: flex; min-width: 120px; flex-direction: column; gap: 3px; }
+.warehouse-name-cell strong { color: #31453b; font-size: 11px; }
+.warehouse-name-cell small { color: #8a9791; font-size: 10px; }
+.warehouse-branch { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.warehouse-address-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warehouse-status, .warehouse-default { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.warehouse-status { padding: 4px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; }
+.warehouse-status.is-active { background: #e8f5ee; color: #23734f; }
+.warehouse-status.is-inactive { background: #f0f2f1; color: #78827d; }
+.warehouse-default { color: #a97924; font-size: 10px; font-weight: 700; }
+.warehouse-row-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.warehouse-action { display: inline-grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 1px solid #e4eae6; border-radius: 6px; background: #fff; color: #66776e; cursor: pointer; }
+.warehouse-action:hover:not(:disabled) { border-color: #9dcbbb; background: #f3faf6; color: #247658; }
+.warehouse-action:disabled { opacity: .45; cursor: not-allowed; }
+.warehouse-default-action { color: #a97924; }
+.warehouse-default-action:hover:not(:disabled) { border-color: #e4c47f; background: #fffaf0; color: #946815; }
+.deactivate-action:hover:not(:disabled) { border-color: #edb6af; background: #fff6f5; color: #b7493d; }
+.activate-action:hover:not(:disabled) { border-color: #9dcbbb; background: #f3faf6; color: #247658; }
+.warehouse-loading, .warehouse-empty { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 140px; color: #829088; font-size: 11px; }
+.warehouse-empty { flex-direction: column; gap: 7px; padding: 22px; text-align: center; }
+.warehouse-empty strong { color: #40554a; font-size: 12px; }
+.warehouse-empty span { color: #84928b; }
+.warehouse-spin { animation: warehouse-spin 1s linear infinite; }
+@keyframes warehouse-spin { to { transform: rotate(360deg); } }
+.warehouse-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgb(22 34 29 / 45%); }
+.warehouse-modal { width: min(100%, 520px); max-height: min(92vh, 720px); overflow: auto; border: 1px solid #e3ebe6; border-radius: 9px; background: #fff; box-shadow: 0 20px 60px rgb(22 34 29 / 22%); }
+.warehouse-modal-header { padding: 17px 19px; border-bottom: 1px solid #edf1ee; }
+.warehouse-modal-header h3 { margin: 5px 0 0; color: #2a3b34; font-size: 16px; }
+.warehouse-form { display: flex; flex-direction: column; gap: 14px; padding: 19px; }
+.warehouse-form label { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.warehouse-form label > span { color: #53675e; font-size: 10px; font-weight: 700; }
+.warehouse-form input, .warehouse-form select, .warehouse-form textarea { width: 100%; min-width: 0; border: 1px solid #dfe7e2; border-radius: 6px; outline: none; background: #fff; color: #30443a; font: inherit; font-size: 11px; }
+.warehouse-form input, .warehouse-form select { height: 38px; padding: 0 10px; }
+.warehouse-form textarea { min-height: 72px; resize: vertical; padding: 9px 10px; }
+.warehouse-form input:focus, .warehouse-form select:focus, .warehouse-form textarea:focus { border-color: #66a98c; box-shadow: 0 0 0 3px rgb(58 145 108 / 12%); }
+.warehouse-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.warehouse-form-error { margin: 0; color: #b64238; font-size: 11px; }
+.warehouse-form-actions { justify-content: flex-end; padding-top: 5px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+@media (max-width: 620px) {
+  .warehouse-heading { flex-direction: column; }
+  .warehouse-heading-actions { width: 100%; justify-content: flex-end; }
+  .warehouse-summary { grid-template-columns: 1fr; gap: 8px; }
+  .warehouse-summary-card { padding: 10px 12px; }
+  .warehouse-form-grid { grid-template-columns: 1fr; }
+  .warehouse-form-actions { flex-wrap: wrap; }
+}

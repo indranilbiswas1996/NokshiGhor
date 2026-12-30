@@ -211,6 +211,7 @@ def save_purchase_draft(
     items = [
         {
             "product_id": str(item.product_id),
+            "expiry_date": item.expiry_date.isoformat() if item.expiry_date else None,
             "quantity": str(item.quantity),
             "unit_cost": str(item.unit_cost),
             "discount_amount": str(item.discount_amount),

@@ -21,6 +21,7 @@ interface PurchaseManagementProps {
 interface PurchaseLine {
   rowId: string
   product_id: string
+  expiry_date: string
   quantity: string
   unit_cost: string
   discount_amount: string
@@ -63,6 +64,7 @@ function newLine(): PurchaseLine {
   return {
     rowId: `${Date.now()}-${Math.random()}`,
     product_id: '',
+    expiry_date: '',
     quantity: '',
     unit_cost: '',
     discount_amount: '0',
@@ -105,6 +107,7 @@ function toPurchaseInput(
     notes: form.notes.trim() || null,
     items: form.items.map((item) => ({
       product_id: item.product_id,
+      expiry_date: item.expiry_date || null,
       quantity: Number(item.quantity),
       unit_cost: Number(item.unit_cost),
       discount_amount: Number(item.discount_amount || 0),
@@ -288,6 +291,7 @@ export default function PurchaseManagement({
       items: purchase.items.map((item) => ({
         rowId: item.id,
         product_id: item.product_id,
+        expiry_date: item.expiry_date ?? '',
         quantity: String(item.quantity),
         unit_cost: String(item.unit_cost),
         discount_amount: String(item.discount_amount),
@@ -675,6 +679,7 @@ export default function PurchaseManagement({
                       <thead>
                         <tr>
                           <th>{label('Product', 'পণ্য')}</th>
+                          <th>{label('Expiry date (Optional)', 'মেয়াদ শেষ (ঐচ্ছিক)')}</th>
                           <th>{label('Quantity', 'পরিমাণ')}</th>
                           <th>{label('Unit cost', 'একক মূল্য')}</th>
                           <th>{label('Discount', 'ছাড়')}</th>
@@ -714,6 +719,14 @@ export default function PurchaseManagement({
                                   ))}
                                 </select>
                                 {product && <small>{product.unit_name} ({product.unit_symbol})</small>}
+                              </td>
+                              <td>
+                                <input
+                                  type="date"
+                                  value={item.expiry_date}
+                                  aria-label={label('Expiry date (optional)', 'মেয়াদ শেষের তারিখ (ঐচ্ছিক)')}
+                                  onChange={(event) => updateLine(item.rowId, { expiry_date: event.target.value })}
+                                />
                               </td>
                               <td>
                                 <input

@@ -36,6 +36,7 @@ export interface PurchaseReferences {
 
 export interface PurchaseItemInput {
   product_id: string
+  expiry_date: string | null
   quantity: number
   unit_cost: number
   discount_amount: number
@@ -60,6 +61,7 @@ export interface PurchaseItem {
   product_id: string
   product_name: string
   sku: string | null
+  expiry_date: string | null
   quantity: number
   unit_id: string
   unit_cost: number

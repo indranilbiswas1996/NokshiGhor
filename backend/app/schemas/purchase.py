@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class PurchaseItemInput(BaseModel):
     product_id: UUID
+    expiry_date: date | None = None
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_cost: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
     discount_amount: Decimal = Field(
@@ -84,6 +85,7 @@ class PurchaseItemResponse(BaseModel):
     product_id: UUID
     product_name: str
     sku: str | None = None
+    expiry_date: date | None = None
     quantity: Decimal
     unit_id: UUID
     unit_cost: Decimal

@@ -20,6 +20,7 @@ from app.services.sales_service import (
     get_sales_customers,
     get_previous_sale_customer_name,
     get_sales_warehouses,
+    get_sales_warehouse_stock,
     get_sales_payment_methods,
     checkout_sale,
     post_sale,
@@ -134,6 +135,21 @@ def list_sales_warehouses(
         db=db,
         business_id=current_business["id"],
         user_id=current_user["id"],
+    )
+
+
+@router.get("/reference/warehouse-stock")
+def list_sales_warehouse_stock(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("sales.view")),
+    branch_id: UUID | None = None,
+):
+    return get_sales_warehouse_stock(
+        db=db,
+        business_id=current_business["id"],
+        user_id=current_user["id"],
+        branch_id=branch_id,
     )
 
 

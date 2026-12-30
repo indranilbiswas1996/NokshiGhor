@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class SaleItemCreate(BaseModel):
     product_id: UUID
+    warehouse_id: UUID | None = None
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit_price: Decimal | None = Field(
         default=None, ge=0, max_digits=14, decimal_places=2

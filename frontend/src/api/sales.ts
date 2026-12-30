@@ -8,6 +8,7 @@ import type {
   SalesProduct,
   SalesCustomer,
   SalesWarehouse,
+  SalesWarehouseStock,
   SalesPaymentMethod,
 } from '../types/sales'
 
@@ -56,6 +57,14 @@ export const salesApi = {
   async getSalesWarehouses(): Promise<SalesWarehouse[]> {
     const response = await apiClient.get<SalesWarehouse[]>(
       '/sales/reference/warehouses'
+    )
+    return response.data
+  },
+
+  async getSalesWarehouseStock(branchId?: string | null): Promise<SalesWarehouseStock[]> {
+    const response = await apiClient.get<SalesWarehouseStock[]>(
+      '/sales/reference/warehouse-stock',
+      { params: branchId ? { branch_id: branchId } : undefined },
     )
     return response.data
   },

@@ -6,7 +6,7 @@ import {
   LayoutDashboard, Package, Boxes, ShoppingCart, ShoppingBag,
   Wallet, BriefcaseBusiness, ReceiptText, Users, GitBranch, Settings,
   Bell, Search, Menu, X, TrendingUp, Tags, Ruler,
-  ArrowUpRight, Plus, SlidersHorizontal, Award,
+  ArrowUpRight, Plus, SlidersHorizontal, Award, Warehouse as WarehouseIcon,
   ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2, Truck
 } from 'lucide-react'
 import './App.css'
@@ -39,6 +39,7 @@ import { getDashboardDatePreset, type DashboardDateRange } from './utils/dashboa
 import AccountsManagement from './components/AccountsManagement'
 import ProfilePage from './components/ProfilePage'
 import CustomersManagement from './components/CustomersManagement'
+import WarehouseManagement from './components/WarehouseManagement'
 const navigation = [
   { title: 'Overview', bn: 'সারসংক্ষেপ', items: [
     { label: 'Dashboard', bn: 'ড্যাশবোর্ড', icon: LayoutDashboard },
@@ -57,6 +58,7 @@ const navigation = [
     { label: 'Tax Management', bn: 'ট্যাক্স', icon: ReceiptText },
     { label: 'Owner Management', bn: 'মালিক ব্যবস্থাপনা', icon: Users },
     { label: 'Branch Management', bn: 'শাখা ব্যবস্থাপনা', icon: GitBranch },
+    { label: 'Warehouse Management', bn: 'গুদাম ব্যবস্থাপনা', icon: WarehouseIcon },
     { label: 'Business Types', bn: 'ব্যবসার ধরন', icon: Tags },
     { label: 'Product Units', bn: 'পণ্যের একক', icon: Ruler },
     { label: 'Categories', bn: 'ক্যাটাগরি', icon: Tags },
@@ -93,6 +95,7 @@ interface BusinessSettings {
   email: string
   address: string
   gstin: string
+  upiId: string
   invoiceFooter: string
 }
 
@@ -103,6 +106,7 @@ const defaultBusinessSettings: BusinessSettings = {
   email: '',
   address: '',
   gstin: '',
+  upiId: '',
   invoiceFooter: 'Thank you for your business!',
 }
 
@@ -354,39 +358,52 @@ const [dashboardPeriod, setDashboardPeriod] = useState<DashboardDateRange>(
 const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
 const [dashboardLoading, setDashboardLoading] = useState(false)
 const [dashboardError, setDashboardError] = useState('')
-  const topProductsPanelRef = useRef<HTMLElement | null>(null)
+  const [topProductsPanel, setTopProductsPanel] = useState<HTMLElement | null>(null)
   const [topProductsAnimationKey, setTopProductsAnimationKey] = useState(0)
   const [topProductsVisible, setTopProductsVisible] = useState(false)
 
   useEffect(() => {
-    const panel = topProductsPanelRef.current
-    if (activePage !== 'Dashboard' || !authenticatedBusiness || !panel) {
+    const panel = topProductsPanel
+    if (
+      activePage !== 'Dashboard'
+      || !authenticatedBusiness
+      || !panel
+      || !dashboardData?.top_products?.length
+    ) {
       setTopProductsVisible(false)
       return
     }
 
-    if (typeof IntersectionObserver === 'undefined') {
-      setTopProductsAnimationKey((key) => key + 1)
+    const revealTopProducts = () => {
       setTopProductsVisible(true)
-      return
+      setTopProductsAnimationKey((key) => key + 1)
     }
 
-    let wasVisible = false
-    const observer = new IntersectionObserver(([entry]) => {
-      const isVisible = entry.isIntersecting
-      if (isVisible !== wasVisible) {
-        wasVisible = isVisible
-        setTopProductsVisible(isVisible)
-        if (isVisible) setTopProductsAnimationKey((key) => key + 1)
-      }
-    }, { threshold: 0.15 })
+    const checkPanelVisibility = () => {
+      const bounds = panel.getBoundingClientRect()
+      const fitsVertically = bounds.height <= window.innerHeight
+        ? bounds.top >= 0 && bounds.bottom <= window.innerHeight
+        : bounds.top <= 0 && bounds.bottom >= window.innerHeight
+      const isFullyVisible = fitsVertically
+        && bounds.left >= 0
+        && bounds.right <= window.innerWidth
 
-    observer.observe(panel)
+      if (!isFullyVisible) return
+
+      revealTopProducts()
+      window.removeEventListener('scroll', checkPanelVisibility)
+      window.removeEventListener('resize', checkPanelVisibility)
+    }
+
+    window.addEventListener('scroll', checkPanelVisibility, { passive: true })
+    window.addEventListener('resize', checkPanelVisibility)
+    checkPanelVisibility()
     return () => {
-      observer.disconnect()
+      window.removeEventListener('scroll', checkPanelVisibility)
+      window.removeEventListener('resize', checkPanelVisibility)
       setTopProductsVisible(false)
     }
-  }, [activePage, authenticatedBusiness?.id])
+  }, [activePage, authenticatedBusiness?.id, dashboardData?.top_products?.length, topProductsPanel])
 
 useEffect(() => {
   const handleSessionExpired = () => {
@@ -702,6 +719,7 @@ useEffect(() => {
     Profile: 'প্রোফাইল',
     'Owner Management': 'মালিক ব্যবস্থাপনা',
     'Branch Management': 'শাখা ব্যবস্থাপনা',
+    'Warehouse Management': 'গুদাম ব্যবস্থাপনা',
     'Business Types': 'ব্যবসার ধরন',
     'Product Units': 'পণ্যের একক',
     Categories: 'ক্যাটাগরি',
@@ -818,6 +836,10 @@ useEffect(() => {
   const canManagePurchases = canManageProducts
   const canManageBusinessAdministration = Boolean(authenticatedBusiness)
     && (isBusinessOwner || isSuperAdmin)
+  const canViewWarehousePage = Boolean(authenticatedBusiness)
+    && (canManageBusinessAdministration
+      || activeBusinessRole === 'admin'
+      || activeBusinessRole === 'branch admin')
   const showSeparateBusinessAssignments = ['owner', 'admin', 'branch admin']
     .includes(authenticatedBusiness?.role_name.trim().toLowerCase() ?? '')
   const canManageBranding = authenticatedUser?.is_super_admin === true
@@ -1037,6 +1059,7 @@ if (!authenticatedBusiness) {
               if (item.label === 'Owner Management' || item.label === 'Branch Management') {
                 return canManageBusinessAdministration
               }
+              if (item.label === 'Warehouse Management') return canViewWarehousePage
               if (item.label === 'Accounts') return canManageBusinessAdministration
               if (item.label === 'Tax Management') return canViewBusinessTax
               if (item.label === 'Business Types') return isSuperAdmin
@@ -1327,6 +1350,7 @@ if (!authenticatedBusiness) {
             activePage !== 'Inventory' &&
             activePage !== 'Purchase' &&
             activePage !== 'Owner Management' && activePage !== 'Branch Management' &&
+            activePage !== 'Warehouse Management' &&
             activePage !== 'Tax Management' && activePage !== 'Accounts' &&
             activePage !== 'Profile' && activePage !== 'Business Types' &&
             activePage !== 'Product Units' && activePage !== 'Categories' &&
@@ -1379,6 +1403,12 @@ if (!authenticatedBusiness) {
             <BranchManagement
               bengali={bengali}
               isSuperAdmin={isSuperAdmin && !isBusinessOwner}
+            />
+          )}
+          {activePage === 'Warehouse Management' && canViewWarehousePage && (
+            <WarehouseManagement
+              bengali={bengali}
+              canManage={canManageBusinessAdministration}
             />
           )}
           {activePage === 'Super Admin' && authenticatedUser?.is_super_admin && (
@@ -1694,6 +1724,8 @@ if (!authenticatedBusiness) {
           {activePage === 'Sales & POS' && isCreatingSale && (
             <NewSaleForm
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              businessName={businessSettings.shopName}
+              businessUpiId={businessSettings.upiId}
               onCancel={() => setIsCreatingSale(false)}
               onCreated={() => {
                 setIsCreatingSale(false)
@@ -1963,7 +1995,7 @@ if (!authenticatedBusiness) {
         {activePage === 'Dashboard' && (
           <section
             className={`panel top-products-panel${topProductsVisible ? ' in-view' : ''}`}
-            ref={topProductsPanelRef}
+            ref={setTopProductsPanel}
           >
             <div className="panel-header">
               <div>
@@ -1972,7 +2004,10 @@ if (!authenticatedBusiness) {
               </div>
             </div>
             {topProducts.length > 0 ? (
-              <ol className="top-products-list" key={topProductsAnimationKey}>
+              <ol
+                className="top-products-list"
+                key={topProductsAnimationKey}
+              >
                 {topProducts.map((product, index) => (
                   <li className="top-product-column" key={product.product_id}>
                     <div className="top-product-column-chart">
@@ -2350,6 +2385,23 @@ if (!authenticatedBusiness) {
                     />
                   ) : (
                     <div className="business-info-value">{businessSettings.gstin || '-'}</div>
+                  )}
+                </div>
+
+                <div className="branding-field">
+                  <label>UPI ID</label>
+                  {canEditBusinessInformation ? (
+                    <input
+                      value={businessSettings.upiId}
+                      onChange={(e) =>
+                        setBusinessSettings({ ...businessSettings, upiId: e.target.value })
+                      }
+                      placeholder="business@upi"
+                      maxLength={100}
+                      autoComplete="off"
+                    />
+                  ) : (
+                    <div className="business-info-value">{businessSettings.upiId || '-'}</div>
                   )}
                 </div>
 

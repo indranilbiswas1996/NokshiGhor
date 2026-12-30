@@ -18,6 +18,8 @@ def _sale_draft_params(business_id: UUID, user_id: UUID, payload: SaleCreateRequ
     items = [
         {
             "product_id": str(item.product_id),
+            "warehouse_id": str(item.warehouse_id or payload.warehouse_id)
+            if item.warehouse_id or payload.warehouse_id else None,
             "quantity": str(item.quantity),
             "unit_price": str(item.unit_price) if item.unit_price is not None else None,
             "discount_amount": str(item.discount_amount),
@@ -37,6 +39,44 @@ def _sale_draft_params(business_id: UUID, user_id: UUID, payload: SaleCreateRequ
         "notes": payload.notes,
         "items": json.dumps(items),
     }
+
+
+def _assign_sale_line_warehouses(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    sale_id: UUID,
+    payload: SaleCreateRequest,
+) -> None:
+    assignments = json.dumps([
+        {
+            "product_id": str(item.product_id),
+            "warehouse_id": str(item.warehouse_id or payload.warehouse_id)
+            if item.warehouse_id or payload.warehouse_id else None,
+            "quantity": str(item.quantity),
+            "unit_price": str(item.unit_price) if item.unit_price is not None else None,
+            "discount_amount": str(item.discount_amount),
+        }
+        for item in payload.items
+    ])
+    db.execute(
+        text("""
+            SELECT public.fn_set_sale_line_warehouses(
+                CAST(:business_id AS UUID),
+                CAST(:user_id AS UUID),
+                CAST(:sale_id AS UUID),
+                CAST(:branch_id AS UUID),
+                CAST(:items AS JSONB)
+            )
+        """),
+        {
+            "business_id": str(business_id),
+            "user_id": str(user_id),
+            "sale_id": str(sale_id),
+            "branch_id": str(payload.branch_id) if payload.branch_id else None,
+            "items": assignments,
+        },
+    )
 
 
 def _set_walk_in_sale_details(
@@ -119,6 +159,9 @@ def create_sale_draft(
             )
 
         result = db.execute(statement, params).scalar_one()
+        _assign_sale_line_warehouses(
+            db, business_id, user_id, result, payload
+        )
         _set_walk_in_sale_details(db, business_id, user_id, result, payload)
         db.execute(
             text("""
@@ -212,6 +255,9 @@ def checkout_sale(
             params,
         ).scalar_one()
 
+        _assign_sale_line_warehouses(
+            db, business_id, user_id, sale_id, payload
+        )
         _set_walk_in_sale_details(db, business_id, user_id, sale_id, payload)
 
         db.execute(
@@ -552,6 +598,42 @@ def get_sales_warehouses(
             status_code=503,
             detail="Unable to retrieve sales warehouses",
         )
+
+
+def get_sales_warehouse_stock(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    branch_id: UUID | None,
+):
+    try:
+        return db.execute(
+            text("""
+                SELECT public.fn_get_sales_warehouse_stock(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+                "branch_id": str(branch_id) if branch_id else None,
+            },
+        ).scalar_one()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Unable to retrieve stock by warehouse")
+        sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        if sqlstate in {"42501", "P0001", "P0002"}:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have access to stock for the selected branch.",
+            ) from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve stock by warehouse",
+        ) from exc
 
 def post_sale(
     db: Session,
