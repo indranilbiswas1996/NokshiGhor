@@ -1,9 +1,23 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class InventoryExpiryBatchResponse(BaseModel):
+    expiry_date: date
+    days_left: int
+    available_quantity: Decimal
+    expiry_status_id: Literal["expired", "critical", "warning", "attention", "safe"]
+
+
+class InventoryWarehouseStockResponse(BaseModel):
+    warehouse_id: UUID
+    warehouse_name: str
+    available_quantity: Decimal
+    expiry_batches: list[InventoryExpiryBatchResponse] = Field(default_factory=list)
 
 
 class InventoryItemResponse(BaseModel):
@@ -15,12 +29,15 @@ class InventoryItemResponse(BaseModel):
     is_active: bool
     sku: str | None
     barcode: str | None
+    manufacturer_qr: str | None = None
     unit_name: str
     unit_symbol: str
     decimal_places: int
     available_quantity: Decimal
     min_stock_level: Decimal
     purchase_price: Decimal
+    selling_price: Decimal
+    tax_rate: Decimal
     estimated_purchase_value: Decimal
     input_tax_recoverable_quantity: Decimal = Decimal("0")
     input_tax_non_recoverable_quantity: Decimal = Decimal("0")
@@ -29,6 +46,7 @@ class InventoryItemResponse(BaseModel):
     input_tax_non_recoverable_value: Decimal = Decimal("0")
     input_tax_recoverable_tax_amount: Decimal = Decimal("0")
     stock_status: Literal["in_stock", "low_stock", "out_of_stock"]
+    warehouse_stock: list[InventoryWarehouseStockResponse] = Field(default_factory=list)
 
 
 class InventorySummaryResponse(BaseModel):

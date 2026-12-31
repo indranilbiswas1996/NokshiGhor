@@ -296,6 +296,7 @@ export default function TaxManagementPages({ bengali = false, businessId, busine
       setSettings({
         ...results[3].value.data,
         input_tax_recoverable: results[3].value.data.input_tax_recoverable === true,
+        show_selling_price_with_tax: results[3].value.data.show_selling_price_with_tax === true,
       })
     }
     if (results[4].status === 'fulfilled') setAudit(results[4].value.data.items)
@@ -2503,6 +2504,34 @@ export default function TaxManagementPages({ bengali = false, businessId, busine
                     onChange={(event)=>setSettings((current)=>({
                       ...current,
                       input_tax_recoverable: event.target.checked,
+                    }))}
+                  />
+                  <span />
+                </label>
+              </div>
+            </div>
+            <div className="tax-setting-row tax-recoverable-setting">
+              <div>
+                <strong>{bengali ? 'করসহ বিক্রয়মূল্য দেখান' : 'Show selling price with tax'}</strong>
+                <small>
+                  {bengali
+                    ? 'সব গ্রাহকের Sales & POS বিক্রয়ে বিক্রয় কর প্রয়োগ হবে কি না তা নির্ধারণ করে।'
+                    : 'Controls whether selling tax is charged on Sales & POS orders for every customer.'}
+                </small>
+              </div>
+              <div className="tax-recoverable-control">
+                <span>{settings.show_selling_price_with_tax === true
+                  ? (bengali ? 'হ্যাঁ' : 'Yes')
+                  : (bengali ? 'না' : 'No')}</span>
+                <label className="tax-switch">
+                  <input
+                    type="checkbox"
+                    aria-label={bengali ? 'করসহ বিক্রয়মূল্য দেখান' : 'Show selling price with tax'}
+                    checked={settings.show_selling_price_with_tax === true}
+                    disabled={!canManage}
+                    onChange={(event)=>setSettings((current)=>({
+                      ...current,
+                      show_selling_price_with_tax: event.target.checked,
                     }))}
                   />
                   <span />

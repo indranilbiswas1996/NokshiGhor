@@ -1,6 +1,21 @@
 import apiClient from './client'
 
 export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock'
+export type ExpiryStatusId = 'expired' | 'critical' | 'warning' | 'attention' | 'safe'
+
+export interface InventoryExpiryBatch {
+  expiry_date: string
+  days_left: number
+  available_quantity: number
+  expiry_status_id: ExpiryStatusId
+}
+
+export interface InventoryWarehouseStock {
+  warehouse_id: string
+  warehouse_name: string
+  available_quantity: number
+  expiry_batches: InventoryExpiryBatch[]
+}
 
 export interface InventoryItem {
   product_id: string
@@ -11,12 +26,15 @@ export interface InventoryItem {
   is_active: boolean
   sku: string | null
   barcode: string | null
+  manufacturer_qr: string | null
   unit_name: string
   unit_symbol: string
   decimal_places: number
   available_quantity: number
   min_stock_level: number
   purchase_price: number
+  selling_price: number | string
+  tax_rate: number | string
   estimated_purchase_value: number
   input_tax_recoverable_quantity: number
   input_tax_non_recoverable_quantity: number
@@ -25,6 +43,7 @@ export interface InventoryItem {
   input_tax_non_recoverable_value: number
   input_tax_recoverable_tax_amount: number
   stock_status: InventoryStatus
+  warehouse_stock: InventoryWarehouseStock[]
 }
 
 export interface InventorySummary {

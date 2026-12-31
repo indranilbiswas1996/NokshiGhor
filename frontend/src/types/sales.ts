@@ -18,6 +18,7 @@ export interface SaleCreateRequest {
   discount_amount?: number
   shipping_charge?: number
   other_charges?: number
+  show_selling_price_with_tax?: boolean
   notes?: string | null
   items: SaleItemCreate[]
 }

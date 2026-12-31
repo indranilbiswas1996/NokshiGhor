@@ -42,6 +42,7 @@ const ALL_WAREHOUSES_ID = 'all'
 
 interface Props {
   branchId: string | null
+  businessId: string | null
   businessName?: string
   businessUpiId?: string
   onCancel: () => void
@@ -91,6 +92,7 @@ function ProductCardImage({ product }: { product: SalesProduct }) {
 
 export default function NewSaleForm({
   branchId,
+  businessId,
   businessName = '',
   businessUpiId = '',
   onCancel,
@@ -126,12 +128,33 @@ export default function NewSaleForm({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [taxDisplayPreference, setTaxDisplayPreference] = useState<{
+    businessId: string
+    enabled: boolean
+    error: string
+  } | null>(null)
+  const [orderTaxPreference, setOrderTaxPreference] = useState<{
+    businessId: string
+    enabled: boolean
+  } | null>(null)
   const [scanInput, setScanInput] = useState('')
   const [scanError, setScanError] = useState('')
   const [productQrScannerOpen, setProductQrScannerOpen] = useState(false)
   const productQrVideoRef = useRef<HTMLVideoElement>(null)
   const nextLineIdRef = useRef(1)
   const cartNoticeTimerRef = useRef<number | undefined>(undefined)
+  const businessDefaultTaxSetting = taxDisplayPreference?.businessId === businessId
+    && taxDisplayPreference.enabled
+  const showSellingPriceWithTax = orderTaxPreference?.businessId === businessId
+    ? orderTaxPreference.enabled
+    : businessDefaultTaxSetting
+  const taxDisplaySettingsLoading = Boolean(businessId)
+    && taxDisplayPreference?.businessId !== businessId
+  const taxDisplaySettingsError = !businessId
+    ? 'Business tax settings are unavailable; sales are blocked.'
+    : taxDisplayPreference?.businessId === businessId
+      ? taxDisplayPreference.error
+      : ''
 
   const showCartNotice = useCallback((message: string, tone: 'success' | 'warning' = 'success') => {
     setCartNotice({ message, tone })
@@ -213,6 +236,37 @@ export default function NewSaleForm({
     }
   }, [branchId])
 
+  useEffect(() => {
+    let ignore = false
+
+    if (!businessId) {
+      return
+    }
+
+    void salesApi.getTaxDisplaySetting()
+      .then((showWithTax) => {
+        if (!ignore) {
+          setTaxDisplayPreference({ businessId, enabled: showWithTax, error: '' })
+          setOrderTaxPreference({ businessId, enabled: showWithTax })
+        }
+      })
+      .catch((requestError: unknown) => {
+        console.error('Sales tax display settings failed to load:', requestError)
+        if (!ignore) {
+          setTaxDisplayPreference({
+            businessId,
+            enabled: false,
+            error: 'Unable to load the business sales tax setting; checkout is unavailable.',
+          })
+          setOrderTaxPreference({ businessId, enabled: false })
+        }
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [businessId])
+
   const activeSaleBranchId = useMemo(() => {
     const sourceLine = lines.find((line) => line.warehouse_id)
     return warehouses.find((warehouse) => warehouse.id === sourceLine?.warehouse_id)?.branch_id ?? null
@@ -272,7 +326,9 @@ export default function NewSaleForm({
 
       subtotal += gross
       discountTotal += lineDiscount
-      tax += Math.round((gross - lineDiscount) * product.tax_rate / 100 * 100) / 100
+      if (showSellingPriceWithTax) {
+        tax += Math.round((gross - lineDiscount) * product.tax_rate / 100 * 100) / 100
+      }
     })
 
     return {
@@ -281,7 +337,7 @@ export default function NewSaleForm({
       tax,
       total: subtotal - discountTotal + tax,
     }
-  }, [lines, products])
+  }, [lines, products, showSellingPriceWithTax])
 
   const normalizedWalkInPhone = normalizeIndianMobile(walkInPhone)
   const matchingCustomers = normalizedWalkInPhone
@@ -599,6 +655,11 @@ export default function NewSaleForm({
   const handleSubmit = async (mode: 'draft' | 'checkout') => {
     setError('')
 
+    if (taxDisplaySettingsLoading || taxDisplaySettingsError) {
+      setError('Cannot complete the sale until the business tax setting is available.')
+      return
+    }
+
     if (lines.length === 0) {
       setError('Add at least one product to the cart.')
       return
@@ -668,6 +729,7 @@ export default function NewSaleForm({
       discount_amount: 0,
       shipping_charge: 0,
       other_charges: 0,
+      show_selling_price_with_tax: showSellingPriceWithTax,
       notes: notes.trim() || null,
       items: lines.map((line) => ({
         product_id: line.product_id,
@@ -1081,7 +1143,7 @@ export default function NewSaleForm({
                       {stockLabel}
                     </span>
                     <span className="pos-product-card-footer">
-                      <strong>₹ {Number(product.selling_price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+                      <strong>₹ {(Number(product.selling_price) * (1 + (showSellingPriceWithTax ? product.tax_rate : 0) / 100)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                       <span>
                         {isOutOfStock
                           ? 'Out of stock'
@@ -1120,30 +1182,57 @@ export default function NewSaleForm({
         <aside className="pos-checkout-panel" aria-label="Cart and checkout">
           <div className="pos-checkout-heading">
             <div>
-              <span className="pos-eyebrow">CHECKOUT</span>
               <h2>Order summary</h2>
             </div>
+            <label
+              className="pos-tax-price-toggle"
+              title="This order only. The default comes from Tax Configuration → Settings & Reports."
+            >
+              <span>
+                Show selling price with tax
+                <small>For this order only</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showSellingPriceWithTax}
+                disabled={taxDisplaySettingsLoading || Boolean(taxDisplaySettingsError)}
+                onChange={(event) => {
+                  if (businessId) {
+                    setOrderTaxPreference({
+                      businessId,
+                      enabled: event.target.checked,
+                    })
+                  }
+                }}
+              />
+              <span className="pos-tax-price-toggle-track" aria-hidden="true"><span /></span>
+            </label>
             <span className="pos-cart-count">{lines.length}</span>
           </div>
-
-          <div className="pos-cart-heading">
-            <div><h3>Billing cart</h3><span>{lines.length} {lines.length === 1 ? 'line item' : 'line items'}</span></div>
-            {lines.length > 0 && (
-              <button
-                type="button"
-                className="pos-clear-button"
-                onClick={() => {
-                  linesRef.current = []
-                  setLines([])
-                }}
-                disabled={saving}
-              >
-                Clear cart
-              </button>
+          <div className="pos-checkout-content">
+            {taxDisplaySettingsError && (
+              <p className="pos-tax-display-error" role="status">{taxDisplaySettingsError}</p>
             )}
-          </div>
 
-          <div className="pos-cart-list">
+            <div className="pos-cart-heading">
+              <div><h3>Billing cart</h3><span>{lines.length} {lines.length === 1 ? 'line item' : 'line items'}</span></div>
+              {lines.length > 0 && (
+                <button
+                  type="button"
+                  className="pos-clear-button"
+                  onClick={() => {
+                    linesRef.current = []
+                    setLines([])
+                  }}
+                  disabled={saving}
+                >
+                  Clear cart
+                </button>
+              )}
+            </div>
+
+            <div className="pos-cart-list">
             {lines.length === 0 ? (
               <div className="pos-empty-cart">
                 <span><ShoppingCart size={22} /></span>
@@ -1156,101 +1245,114 @@ export default function NewSaleForm({
               const quantityStep = 1 / (10 ** decimalPlaces)
               const quantity = Number(line.quantity) || 0
               const lineDiscount = Number(line.discount_amount) || 0
-              const gross = quantity * line.unit_price
-              const lineTotal = gross - lineDiscount
-                + Math.round((gross - lineDiscount) * (product?.tax_rate ?? 0)) / 100
+              const gross = Math.round(quantity * line.unit_price * 100) / 100
+              const taxableAmount = gross - lineDiscount
+              const taxRate = showSellingPriceWithTax ? product?.tax_rate ?? 0 : 0
+              const lineTax = Math.round(taxableAmount * taxRate) / 100
+              const lineTotal = taxableAmount + lineTax
+              const displayedUnitPrice = line.unit_price * (1 + (showSellingPriceWithTax ? taxRate : 0) / 100)
+              const displayedLineTotal = showSellingPriceWithTax ? lineTotal : taxableAmount
 
               return (
                 <article className="pos-cart-item" key={line.id}>
                   <div className="pos-cart-item-heading">
-                    <span className="pos-cart-item-icon">
-                      {product ? <ProductCardImage product={product} /> : <Package size={17} />}
-                    </span>
-                    <div>
-                      <strong>{product?.product_name ?? 'Unavailable product'}</strong>
-                      <small>{product?.sku || product?.unit_symbol || '—'} · ₹ {line.unit_price.toFixed(2)} / {product?.unit_symbol ?? 'unit'}</small>
-                      {line.warehouse_id && (
-                        <small className="pos-cart-source">
-                          From {warehouses.find((warehouse) => warehouse.id === line.warehouse_id)?.warehouse_name ?? 'selected warehouse'}
-                        </small>
-                      )}
+                    <div className="pos-cart-item-details">
+                      <span className="pos-cart-item-icon">
+                        {product ? <ProductCardImage product={product} /> : <Package size={17} />}
+                      </span>
+                      <div>
+                        <strong>{product?.product_name ?? 'Unavailable product'}</strong>
+                        <small>{product?.sku || product?.unit_symbol || '—'} · ₹ {displayedUnitPrice.toFixed(2)} / {product?.unit_symbol ?? 'unit'}{showSellingPriceWithTax ? ' incl. tax' : ' no tax'}</small>
+                        {line.warehouse_id && (
+                          <small className="pos-cart-source">
+                            From {warehouses.find((warehouse) => warehouse.id === line.warehouse_id)?.warehouse_name ?? 'selected warehouse'}
+                          </small>
+                        )}
+                      </div>
+                    </div>
+                    <div className="pos-cart-controls">
+                      <div className="pos-quantity-control" aria-label="Quantity">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextQuantity = Math.max(quantityStep, quantity - quantityStep)
+                            updateLine(line.id, { quantity: String(Number(nextQuantity.toFixed(decimalPlaces))) })
+                          }}
+                          disabled={saving}
+                          aria-label="Decrease quantity"
+                        ><Minus size={13} /></button>
+                        <input
+                          type="number"
+                          min={quantityStep}
+                          step={quantityStep}
+                          value={line.quantity}
+                          onChange={(event) => updateLine(line.id, { quantity: event.target.value })}
+                          required
+                          aria-label={`${product?.product_name ?? 'Item'} quantity`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextQuantity = quantity + quantityStep
+                            updateLine(line.id, { quantity: String(Number(nextQuantity.toFixed(decimalPlaces))) })
+                          }}
+                          disabled={saving}
+                          aria-label="Increase quantity"
+                        ><Plus size={13} /></button>
+                      </div>
+                      <label className="pos-mini-field">
+                        <span>{showSellingPriceWithTax ? 'Price before tax' : 'Price'}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.unit_price}
+                          onChange={(event) => updateLine(line.id, { unit_price: Number(event.target.value) })}
+                        />
+                      </label>
+                      <label className="pos-mini-field">
+                        <span>Discount</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={line.discount_amount}
+                          onChange={(event) => updateLine(line.id, { discount_amount: event.target.value })}
+                        />
+                      </label>
                     </div>
                     <button type="button" className="pos-remove-button" onClick={() => removeLine(line.id)} disabled={saving} aria-label={`Remove ${product?.product_name ?? 'item'}`}>
                       <Trash2 size={16} />
                     </button>
                   </div>
-                  <div className="pos-cart-controls">
-                    <div className="pos-quantity-control" aria-label="Quantity">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextQuantity = Math.max(quantityStep, quantity - quantityStep)
-                          updateLine(line.id, { quantity: String(Number(nextQuantity.toFixed(decimalPlaces))) })
-                        }}
-                        disabled={saving}
-                        aria-label="Decrease quantity"
-                      ><Minus size={13} /></button>
-                      <input
-                        type="number"
-                        min={quantityStep}
-                        step={quantityStep}
-                        value={line.quantity}
-                        onChange={(event) => updateLine(line.id, { quantity: event.target.value })}
-                        required
-                        aria-label={`${product?.product_name ?? 'Item'} quantity`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextQuantity = quantity + quantityStep
-                          updateLine(line.id, { quantity: String(Number(nextQuantity.toFixed(decimalPlaces))) })
-                        }}
-                        disabled={saving}
-                        aria-label="Increase quantity"
-                      ><Plus size={13} /></button>
-                    </div>
-                    <label className="pos-mini-field">
-                      <span>Price</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.unit_price}
-                        onChange={(event) => updateLine(line.id, { unit_price: Number(event.target.value) })}
-                      />
-                    </label>
-                    <label className="pos-mini-field">
-                      <span>Discount</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={line.discount_amount}
-                        onChange={(event) => updateLine(line.id, { discount_amount: event.target.value })}
-                      />
-                    </label>
-                  </div>
                   <div className="pos-cart-item-total">
-                    <span>{quantity.toLocaleString('en-IN', { maximumFractionDigits: decimalPlaces })} {product?.unit_symbol ?? 'unit'}{product?.tax_rate ? ` · Tax ${product.tax_rate}%` : ''}</span>
-                    <strong>₹ {lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    <span>
+                      {quantity.toLocaleString('en-IN', { maximumFractionDigits: decimalPlaces })} {product?.unit_symbol ?? 'unit'}
+                      {showSellingPriceWithTax && product?.tax_rate ? (
+                        <span className="pos-cart-item-tax">
+                          {' '}· Tax {product.tax_rate}% = ₹ {lineTax.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      ) : null}
+                    </span>
+                    <strong>₹ {displayedLineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                   </div>
                 </article>
               )
             })}
-          </div>
+            </div>
 
-          <div className="pos-totals">
-            <div><span>Subtotal</span><strong>₹ {totals.subtotal.toFixed(2)}</strong></div>
-            <div><span>Discount</span><strong>− ₹ {totals.discount.toFixed(2)}</strong></div>
-            <div><span>Tax</span><strong>₹ {totals.tax.toFixed(2)}</strong></div>
-            <div className="pos-grand-total"><span>Total due</span><strong>₹ {totals.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
-          </div>
+            <div className="pos-totals">
+              <div><span>Subtotal</span><strong>₹ {totals.subtotal.toFixed(2)}</strong></div>
+              <div><span>Discount</span><strong>− ₹ {totals.discount.toFixed(2)}</strong></div>
+              <div><span>Tax</span><strong>₹ {totals.tax.toFixed(2)}</strong></div>
+              <div className="pos-grand-total"><span>Total due</span><strong>₹ {totals.total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong></div>
+            </div>
 
-          <div className="pos-payment-section">
+            <div className="pos-payment-section">
             <div className="pos-payment-heading">
               <div><h3>Payment</h3><span>Choose how the customer pays</span></div>
               <span className="pos-paid-badge"><CheckCircle2 size={13} /> {isWalkIn ? 'Full payment' : 'Payment details'}</span>
-            </div>
+              </div>
             <div className="pos-payment-methods">
               {paymentMethods.map((method) => {
                 const PaymentIcon = method.method_code === 'cash'
@@ -1368,18 +1470,19 @@ export default function NewSaleForm({
             </div>
           )}
 
-          <label className="pos-field pos-notes-field">
-            <span>Sale notes <small>Optional</small></span>
-            <textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add a note to this sale..." />
-          </label>
+            <label className="pos-field pos-notes-field">
+              <span>Sale notes <small>Optional</small></span>
+              <textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add a note to this sale..." />
+            </label>
 
-          <div className="pos-checkout-actions">
-            <button type="button" className="pos-draft-button" disabled={saving || lines.length === 0} onClick={() => void handleSubmit('draft')}>
-              {saving ? 'Saving…' : 'Save as draft'}
-            </button>
-            <button type="submit" className="pos-complete-button" disabled={saving || lines.length === 0}>
-              <CheckCircle2 size={17} />{saving ? 'Processing…' : 'Complete sale'}
-            </button>
+            <div className="pos-checkout-actions">
+              <button type="button" className="pos-draft-button" disabled={saving || lines.length === 0 || taxDisplaySettingsLoading || Boolean(taxDisplaySettingsError)} onClick={() => void handleSubmit('draft')}>
+                {saving ? 'Saving…' : 'Save as draft'}
+              </button>
+              <button type="submit" className="pos-complete-button" disabled={saving || lines.length === 0 || taxDisplaySettingsLoading || Boolean(taxDisplaySettingsError)}>
+                <CheckCircle2 size={17} />{saving ? 'Processing…' : 'Complete sale'}
+              </button>
+            </div>
           </div>
         </aside>
 

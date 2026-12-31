@@ -39,6 +39,13 @@ export const salesApi = {
     return response.data
   },
 
+  async getTaxDisplaySetting(): Promise<boolean> {
+    const response = await apiClient.get<{ show_selling_price_with_tax: boolean }>(
+      '/sales/reference/tax-display-setting',
+    )
+    return response.data.show_selling_price_with_tax
+  },
+
   async getSalesCustomers(): Promise<SalesCustomer[]> {
     const response = await apiClient.get<SalesCustomer[]>(
       '/sales/reference/customers'

@@ -35,6 +35,7 @@ class SaleCreateRequest(BaseModel):
     other_charges: Decimal = Field(
         default=Decimal("0"), ge=0, max_digits=14, decimal_places=2
     )
+    show_selling_price_with_tax: bool | None = None
     notes: str | None = None
     items: list[SaleItemCreate] = Field(min_length=1)
 

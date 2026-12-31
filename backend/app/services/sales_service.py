@@ -109,6 +109,34 @@ def _set_walk_in_sale_details(
     )
 
 
+def _set_sale_tax_display(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+    sale_id: UUID,
+    payload: SaleCreateRequest,
+) -> None:
+    if payload.show_selling_price_with_tax is None:
+        return
+
+    db.execute(
+        text("""
+            SELECT public.fn_set_sale_tax_display(
+                CAST(:business_id AS UUID),
+                CAST(:user_id AS UUID),
+                CAST(:sale_id AS UUID),
+                :show_selling_price_with_tax
+            )
+        """),
+        {
+            "business_id": str(business_id),
+            "user_id": str(user_id),
+            "sale_id": str(sale_id),
+            "show_selling_price_with_tax": payload.show_selling_price_with_tax,
+        },
+    )
+
+
 def create_sale_draft(
     db: Session,
     business_id: UUID,
@@ -163,6 +191,7 @@ def create_sale_draft(
             db, business_id, user_id, result, payload
         )
         _set_walk_in_sale_details(db, business_id, user_id, result, payload)
+        _set_sale_tax_display(db, business_id, user_id, result, payload)
         db.execute(
             text("""
                 SELECT public.fn_apply_sale_tax_snapshots(
@@ -259,6 +288,7 @@ def checkout_sale(
             db, business_id, user_id, sale_id, payload
         )
         _set_walk_in_sale_details(db, business_id, user_id, sale_id, payload)
+        _set_sale_tax_display(db, business_id, user_id, sale_id, payload)
 
         db.execute(
             text("""
@@ -491,6 +521,33 @@ def get_sales_products(
             status_code=503,
             detail="Unable to retrieve sales products",
         )
+
+
+def get_sales_tax_display_setting(
+    db: Session,
+    business_id: UUID,
+    user_id: UUID,
+):
+    try:
+        return db.execute(
+            text("""
+                SELECT public.fn_get_sales_tax_display_setting(
+                    CAST(:user_id AS UUID),
+                    CAST(:business_id AS UUID)
+                )
+            """),
+            {
+                "user_id": str(user_id),
+                "business_id": str(business_id),
+            },
+        ).scalar_one()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.exception("Unable to retrieve sales tax display setting")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve sales tax display setting",
+        ) from exc
 
 
 def get_sales_customers(

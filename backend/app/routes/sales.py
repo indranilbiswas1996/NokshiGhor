@@ -17,6 +17,7 @@ from app.services.sales_service import (
     get_sale_details,
     get_sales_list,
     get_sales_products,
+    get_sales_tax_display_setting,
     get_sales_customers,
     get_previous_sale_customer_name,
     get_sales_warehouses,
@@ -95,6 +96,21 @@ def list_sales_products(
         business_id=current_business["id"],
         user_id=current_user["id"],
     )
+
+
+@router.get("/reference/tax-display-setting")
+def read_sales_tax_display_setting(
+    db: Annotated[Session, Depends(get_db)],
+    current_user=Depends(get_current_user),
+    current_business=Depends(require_permission("sales.view")),
+):
+    return {
+        "show_selling_price_with_tax": get_sales_tax_display_setting(
+            db=db,
+            business_id=current_business["id"],
+            user_id=current_user["id"],
+        )
+    }
 
 
 @router.get("/reference/customers")

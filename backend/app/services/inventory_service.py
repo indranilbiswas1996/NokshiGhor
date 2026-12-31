@@ -32,6 +32,23 @@ def list_inventory(
             params,
         ).scalar_one()
 
+        product_pricing = db.execute(
+            text("""
+                SELECT id, selling_price, tax_rate, manufacturer_qr
+                FROM public.fn_business_product_list(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+            },
+        ).mappings().all()
+        pricing_by_product = {
+            str(row["id"]): row for row in product_pricing
+        }
+
         tax_balances = db.execute(
             text("""
                 SELECT *
@@ -61,12 +78,101 @@ def list_inventory(
             },
         ).scalar_one() or {}
 
+        warehouse_rows = db.execute(
+            text("""
+                SELECT public.fn_get_sales_warehouse_stock(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            params,
+        ).scalar_one() or []
+        expiry_rows = db.execute(
+            text("""
+                SELECT public.fn_business_inventory_expiry_batches(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            params,
+        ).scalar_one() or []
+        expiry_settings = db.execute(
+            text("""
+                SELECT public.fn_get_expiry_status_settings(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+            },
+        ).scalar_one()
+        expiry_thresholds = {
+            entry["id"]: int(entry["expiry_left"])
+            for entry in expiry_settings
+            if entry["id"] in {"critical", "warning", "attention"}
+        }
+
+        warehouse_stock_by_product_branch = {}
+        warehouse_stock_by_product_branch_warehouse = {}
+        for warehouse in warehouse_rows:
+            key = (str(warehouse["product_id"]), str(warehouse["branch_id"]))
+            warehouse["expiry_batches"] = []
+            warehouse_stock_by_product_branch.setdefault(key, []).append(warehouse)
+            warehouse_stock_by_product_branch_warehouse[
+                (*key, str(warehouse["warehouse_id"]))
+            ] = warehouse
+
+        for batch in expiry_rows:
+            days_left = int(batch["days_left"])
+            if days_left < 0:
+                status_id = "expired"
+            elif days_left <= expiry_thresholds["critical"]:
+                status_id = "critical"
+            elif days_left <= expiry_thresholds["warning"]:
+                status_id = "warning"
+            elif days_left <= expiry_thresholds["attention"]:
+                status_id = "attention"
+            else:
+                status_id = "safe"
+
+            warehouse = warehouse_stock_by_product_branch_warehouse.get(
+                (
+                    str(batch["product_id"]),
+                    str(batch["branch_id"]),
+                    str(batch["warehouse_id"]),
+                )
+            )
+            if warehouse is not None:
+                warehouse["expiry_batches"].append({
+                    "expiry_date": batch["expiry_date"],
+                    "days_left": days_left,
+                    "available_quantity": batch["available_quantity"],
+                    "expiry_status_id": status_id,
+                })
+
         for item in result["items"]:
+            product_price = pricing_by_product.get(str(item["product_id"]))
+            if product_price is None:
+                logger.error(
+                    "Inventory product pricing is missing for product %s",
+                    item["product_id"],
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Unable to retrieve inventory product pricing",
+                )
             tax_balance = balances_by_product_branch.get(
                 (str(item["product_id"]), str(item["branch_id"])),
                 {},
             )
             item.update({
+                "selling_price": product_price["selling_price"],
+                "tax_rate": product_price["tax_rate"] or 0,
+                "manufacturer_qr": product_price["manufacturer_qr"],
                 "input_tax_recoverable_quantity": tax_balance.get(
                     "input_tax_recoverable_quantity", 0
                 ),
@@ -82,6 +188,10 @@ def list_inventory(
                 ),
                 "input_tax_recoverable_tax_amount": 0,
                 "primary_image_url": image_urls.get(str(item["product_id"])),
+                "warehouse_stock": warehouse_stock_by_product_branch.get(
+                    (str(item["product_id"]), str(item["branch_id"])),
+                    [],
+                ),
             })
 
         return result

@@ -40,6 +40,7 @@ import AccountsManagement from './components/AccountsManagement'
 import ProfilePage from './components/ProfilePage'
 import CustomersManagement from './components/CustomersManagement'
 import WarehouseManagement from './components/WarehouseManagement'
+import ExpiryStatusSettings from './components/ExpiryStatusSettings'
 const navigation = [
   { title: 'Overview', bn: 'সারসংক্ষেপ', items: [
     { label: 'Dashboard', bn: 'ড্যাশবোর্ড', icon: LayoutDashboard },
@@ -1462,6 +1463,7 @@ if (!authenticatedBusiness) {
             <InventoryManagement
               key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              businessId={authenticatedBusiness?.id ?? null}
               bengali={bengali}
               canManageStock={canManageProducts}
             />
@@ -1724,6 +1726,7 @@ if (!authenticatedBusiness) {
           {activePage === 'Sales & POS' && isCreatingSale && (
             <NewSaleForm
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              businessId={authenticatedBusiness?.id ?? null}
               businessName={businessSettings.shopName}
               businessUpiId={businessSettings.upiId}
               onCancel={() => setIsCreatingSale(false)}
@@ -2449,6 +2452,14 @@ if (!authenticatedBusiness) {
               </div>
               )}
             </section>
+          )}
+          {activePage === 'Settings' && authenticatedBusiness && (
+            <ExpiryStatusSettings
+              key={authenticatedBusiness.id}
+              businessId={authenticatedBusiness.id}
+              bengali={bengali}
+              canManage={canEditBusinessInformation}
+            />
           )}
           <footer className="page-footer">
             <span>© {new Date().getFullYear()} {businessSettings.shopName}. All rights reserved.</span>

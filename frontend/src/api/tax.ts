@@ -120,6 +120,7 @@ export interface ProductTaxAssignment {
 
 export interface BusinessTaxSettings extends Record<string, unknown> {
   input_tax_recoverable: boolean
+  show_selling_price_with_tax: boolean
 }
 
 export interface ProductTaxAssignmentCreate {
