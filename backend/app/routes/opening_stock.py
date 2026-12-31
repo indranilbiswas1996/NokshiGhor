@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import (
+    get_current_business,
     get_current_user,
-    require_permission,
+    require_module_access,
 )
 from app.schemas.opening_stock import (
     OpeningStockCreateRequest,
@@ -24,18 +25,23 @@ from app.services.opening_stock_service import (
     list_opening_stock_drafts,
     list_eligible_opening_stock_products,
 )
-router = APIRouter(prefix="/opening-stock", tags=["Opening Stock"])
+router = APIRouter(
+    prefix="/opening-stock",
+    tags=["Opening Stock"],
+    dependencies=[Depends(require_module_access("inventory"))],
+)
 
 
 @router.get(
     "/eligible-products",
     response_model=OpeningStockEligibleProductListResponse,
+    dependencies=[Depends(require_module_access("inventory", write=True))],
 )
 def get_eligible_products(
     warehouse_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
 ):
     return list_eligible_opening_stock_products(
         db=db,
@@ -54,7 +60,7 @@ def create_draft(
     payload: OpeningStockCreateRequest,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
 ):
     return create_opening_stock_draft(
         db=db,
@@ -67,7 +73,7 @@ def post_opening_stock_document(
     document_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
     branch_id: UUID | None = None,
 ):
     return post_opening_stock(
@@ -86,7 +92,7 @@ def update_draft(
     payload: OpeningStockUpdateRequest,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
 ):
     return update_opening_stock_draft(
         db=db,
@@ -102,7 +108,7 @@ def delete_draft(
     document_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
     branch_id: UUID | None = None,
 ):
     return delete_opening_stock_draft(
@@ -121,7 +127,7 @@ def delete_draft(
 def get_opening_stock_drafts(
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("stock.manage")),
+    current_business=Depends(get_current_business),
     branch_id: UUID | None = None,
 ):
     return list_opening_stock_drafts(

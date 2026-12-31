@@ -22,6 +22,8 @@ from app.routes.purchases import router as purchases_router
 from app.routes.customers import router as customers_router
 from app.routes.warehouses import router as warehouses_router
 from app.routes.expiry_status import router as expiry_status_router
+from app.routes.access_control import router as access_control_router
+from app.routes.reports import router as reports_router
 app = FastAPI(
     title="NokshiGhor API",
     description="Smart Electrical & Interior Business Management System",
@@ -57,6 +59,8 @@ app.include_router(purchases_router)
 app.include_router(customers_router)
 app.include_router(warehouses_router)
 app.include_router(expiry_status_router)
+app.include_router(access_control_router)
+app.include_router(reports_router)
 @app.get("/")
 def home():
     return {

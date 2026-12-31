@@ -23,6 +23,8 @@ interface CustomersManagementProps {
   businessId: string
   branchId: string | null
   canViewFinancials: boolean
+  canViewSales: boolean
+  canManageSales: boolean
   canEditCustomers: boolean
   bengali: boolean
 }
@@ -111,6 +113,8 @@ export default function CustomersManagement({
   businessId,
   branchId,
   canViewFinancials,
+  canViewSales,
+  canManageSales,
   canEditCustomers,
   bengali,
 }: CustomersManagementProps) {
@@ -167,7 +171,12 @@ export default function CustomersManagement({
   }, [businessId, branchId, search, offset, refreshKey])
 
   useEffect(() => {
-    if (!selectedCustomer) return
+    if (!selectedCustomer || !canViewSales) {
+      setCustomerBills([])
+      setBillCount(0)
+      setBillsLoading(false)
+      return
+    }
     let ignore = false
 
     const loadBills = async () => {
@@ -198,7 +207,7 @@ export default function CustomersManagement({
     return () => {
       ignore = true
     }
-  }, [selectedCustomer?.id, branchId, billOffset, businessId])
+  }, [selectedCustomer?.id, branchId, billOffset, businessId, canViewSales])
 
   const openCustomer = (customer: CustomerDirectoryItem) => {
     setSelectedCustomer(customer)
@@ -285,12 +294,13 @@ export default function CustomersManagement({
     <span className="customer-name">{customer.customer_name}</span>
   )
 
-  if (selectedSaleId && selectedCustomer) {
+  if (selectedSaleId && selectedCustomer && canViewSales) {
     return (
       <SaleDetails
         saleId={selectedSaleId}
         branchId={branchId}
         canViewProfit={canViewFinancials}
+        canManageSales={canManageSales}
         onBack={() => setSelectedSaleId(null)}
       />
     )
@@ -371,7 +381,11 @@ export default function CustomersManagement({
             </div>
             <FileText size={20} />
           </div>
-          {billsError ? (
+          {!canViewSales ? (
+            <p className="customer-page-message">
+              {bengali ? 'বিক্রয়ের ইতিহাস দেখার অনুমতি নেই।' : 'You do not have permission to view sales history.'}
+            </p>
+          ) : billsError ? (
             <p className="customer-page-message error" role="alert">{billsError}</p>
           ) : billsLoading ? (
             <p className="customer-page-message">{bengali ? 'লোড হচ্ছে...' : 'Loading customer bills...'}</p>

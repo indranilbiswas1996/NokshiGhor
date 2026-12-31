@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user, require_permission
+from app.core.dependencies import (
+    get_current_business,
+    get_current_user,
+    require_module_access,
+)
 from app.schemas.customers import CustomerNameUpdate
 from app.services.customers_service import (
     get_customer_directory,
@@ -13,14 +17,18 @@ from app.services.customers_service import (
     update_customer_name,
 )
 
-router = APIRouter(prefix="/customers", tags=["Customers"])
+router = APIRouter(
+    prefix="/customers",
+    tags=["Customers"],
+    dependencies=[Depends(require_module_access("customers"))],
+)
 
 
 @router.get("")
 def list_customers(
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("sales.view")),
+    current_business=Depends(get_current_business),
     branch_id: UUID | None = None,
     search: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=100),
@@ -37,12 +45,15 @@ def list_customers(
     )
 
 
-@router.get("/{customer_id}/sales")
+@router.get(
+    "/{customer_id}/sales",
+    dependencies=[Depends(require_module_access("sales"))],
+)
 def list_customer_sales(
     customer_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("sales.view")),
+    current_business=Depends(get_current_business),
     branch_id: UUID | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -64,7 +75,7 @@ def rename_customer(
     payload: CustomerNameUpdate,
     db: Annotated[Session, Depends(get_db)],
     current_user=Depends(get_current_user),
-    current_business=Depends(require_permission("sales.view")),
+    current_business=Depends(get_current_business),
 ):
     customer = update_customer_name(
         db=db,

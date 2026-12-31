@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.dependencies import (
     get_current_user,
     require_permission,
+    require_module_access,
 )
 from app.schemas.sales import SaleCheckoutRequest, SaleCreateRequest
 from app.services.sales_service import (
@@ -27,7 +28,11 @@ from app.services.sales_service import (
     post_sale,
 )
 
-router = APIRouter(prefix="/sales", tags=["Sales"])
+router = APIRouter(
+    prefix="/sales",
+    tags=["Sales"],
+    dependencies=[Depends(require_module_access("sales"))],
+)
 
 
 def _can_view_sales_profit(db: Session, user_id, business_role: str) -> bool:

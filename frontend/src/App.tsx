@@ -1,5 +1,6 @@
 import { authApi } from './api/auth'
 import { SESSION_EXPIRED_EVENT } from './api/client'
+import { accessControlApi, type AccessModule, type ModuleAccessMap } from './api/accessControl'
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -7,7 +8,8 @@ import {
   Wallet, BriefcaseBusiness, ReceiptText, Users, GitBranch, Settings,
   Bell, Search, Menu, X, TrendingUp, Tags, Ruler,
   ArrowUpRight, Plus, SlidersHorizontal, Award, Warehouse as WarehouseIcon,
-  ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2, Truck
+  ChevronDown, Zap, Languages, CircleHelp, Palette, LogOut, Building2, Truck,
+  QrCode, ShieldCheck
 } from 'lucide-react'
 import './App.css'
 import AuthScreen from './components/AuthScreen'
@@ -26,6 +28,9 @@ import CategoriesManagement from './components/CategoriesManagement'
 import ProductVariantsManagement from './components/ProductVariantsManagement'
 import ProductsManagement from './components/ProductsManagement'
 import InventoryManagement from './components/InventoryManagement'
+import ProductQrLabels from './components/ProductQrLabels'
+import AccessControlManagement from './components/AccessControlManagement'
+import ReportsManagement from './components/ReportsManagementPage'
 import PurchaseManagement from './components/PurchaseManagement'
 import SupplierManagement from './components/SupplierManagement'
 import BrandManagement from './components/BrandManagement'
@@ -48,10 +53,12 @@ const navigation = [
   { title: 'Business', bn: 'ব্যবসা', items: [
     { label: 'Products', bn: 'পণ্য', icon: Package },
     { label: 'Inventory', bn: 'ইনভেন্টরি', icon: Boxes },
+    { label: 'Product QR Codes', bn: 'পণ্যের QR কোড', icon: QrCode },
     { label: 'Purchase', bn: 'ক্রয়', icon: ShoppingCart },
     { label: 'Supplier', bn: 'সরবরাহকারী', icon: Truck },
     { label: 'Sales & POS', bn: 'বিক্রয় ও POS', icon: ShoppingBag },
     { label: 'Customers', bn: 'গ্রাহক', icon: Users },
+    { label: 'Reports', bn: 'রিপোর্ট', icon: TrendingUp },
   ]},
   { title: 'Management', bn: 'পরিচালনা', items: [
     { label: 'Accounts', bn: 'হিসাব', icon: Wallet },
@@ -266,6 +273,7 @@ function App() {
   const [customColor, setCustomColor] = useState('#A8797D')
   const [themePanelOpen, setThemePanelOpen] = useState(false)
   const themeControlRef = useRef<HTMLDivElement>(null)
+  const modulePermissionBusinessRef = useRef<string | null>(null)
   const branchSwitchRef = useRef<HTMLDivElement>(null)
   const branchMenuRef = useRef<HTMLDivElement>(null)
   const [branchMenuOpen, setBranchMenuOpen] = useState(false)
@@ -345,6 +353,8 @@ function App() {
 const [authenticatedBusiness, setAuthenticatedBusiness] =
 useState<Business | null>(null)
 const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null)
+const [modulePermissions, setModulePermissions] = useState<ModuleAccessMap | null>(null)
+const [modulePermissionError, setModulePermissionError] = useState('')
 const [accessibleBusinesses, setAccessibleBusinesses] =
 useState<Business[] | null>(null)
 const [businessListError, setBusinessListError] = useState('')
@@ -359,6 +369,42 @@ const [dashboardPeriod, setDashboardPeriod] = useState<DashboardDateRange>(
 const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
 const [dashboardLoading, setDashboardLoading] = useState(false)
 const [dashboardError, setDashboardError] = useState('')
+
+useEffect(() => {
+  let active = true
+  if (!authenticatedBusiness) {
+    setModulePermissions(null)
+    setModulePermissionError('')
+    modulePermissionBusinessRef.current = null
+    return () => {
+      active = false
+    }
+  }
+
+  if (modulePermissionBusinessRef.current !== authenticatedBusiness.id) {
+    setModulePermissions(null)
+    modulePermissionBusinessRef.current = authenticatedBusiness.id
+  }
+  setModulePermissionError('')
+  accessControlApi.getMyPermissions()
+    .then((permissions) => {
+      if (active) setModulePermissions(permissions)
+    })
+    .catch(() => {
+      if (active) {
+        setModulePermissionError(
+          bengali
+            ? 'অ্যাক্সেস অনুমতি আপডেট করা যায়নি। সংবেদনশীল কাজ সার্ভারে যাচাই করা হবে।'
+            : 'Could not refresh access permissions. Protected actions remain server-checked.',
+        )
+      }
+    })
+
+  return () => {
+    active = false
+  }
+}, [authenticatedBusiness?.id, activePage, bengali])
+
   const [topProductsPanel, setTopProductsPanel] = useState<HTMLElement | null>(null)
   const [topProductsAnimationKey, setTopProductsAnimationKey] = useState(0)
   const [topProductsVisible, setTopProductsVisible] = useState(false)
@@ -710,12 +756,15 @@ useEffect(() => {
     Dashboard: 'ড্যাশবোর্ড',
     Products: 'পণ্য',
     Inventory: 'ইনভেন্টরি',
+    'Product QR Codes': 'পণ্যের QR কোড',
     Purchase: 'ক্রয়',
     'Sales & POS': 'বিক্রয় ও POS',
     Customers: 'গ্রাহক',
+    Reports: 'রিপোর্ট',
     Accounts: 'হিসাব',
     Projects: 'প্রজেক্ট',
     'Tax Management': 'ট্যাক্স ব্যবস্থাপনা',
+    'Access Control': 'অ্যাক্সেস নিয়ন্ত্রণ',
     Settings: 'সেটিংস',
     Profile: 'প্রোফাইল',
     'Owner Management': 'মালিক ব্যবস্থাপনা',
@@ -814,6 +863,30 @@ useEffect(() => {
   const isBusinessOwner = authenticatedBusiness?.role_name.trim().toLowerCase() === 'owner'
   const isSuperAdmin = authenticatedUser?.is_super_admin === true
   const activeBusinessRole = authenticatedBusiness?.role_name.trim().toLowerCase()
+  const canReadModule = (module: AccessModule, fallback: boolean) =>
+    modulePermissions?.[module]?.read ?? fallback
+  const canWriteModule = (module: AccessModule, fallback: boolean) =>
+    modulePermissions?.[module]?.write ?? fallback
+  const canViewDashboard = canReadModule(
+    'dashboard',
+    isSuperAdmin || ['owner', 'branch admin'].includes(activeBusinessRole ?? ''),
+  )
+  const canViewSales = canReadModule(
+    'sales',
+    isSuperAdmin || ['owner', 'branch admin'].includes(activeBusinessRole ?? ''),
+  )
+  const canManageSales = canWriteModule(
+    'sales',
+    isSuperAdmin || ['owner', 'branch admin'].includes(activeBusinessRole ?? ''),
+  )
+  const canViewCustomers = canReadModule(
+    'customers',
+    isSuperAdmin || ['owner', 'branch admin'].includes(activeBusinessRole ?? ''),
+  )
+  const canManageCustomers = canWriteModule(
+    'customers',
+    isSuperAdmin || ['owner', 'branch admin'].includes(activeBusinessRole ?? ''),
+  )
   const canViewSalesProfit = isSuperAdmin || activeBusinessRole === 'owner'
   const canViewProductUnits = isSuperAdmin
     || activeBusinessRole === 'owner'
@@ -828,15 +901,58 @@ useEffect(() => {
   const canViewBrandManagement = isSuperAdmin
     || activeBusinessRole === 'owner'
     || activeBusinessRole === 'branch admin'
-  const canViewProducts = isSuperAdmin
-    || activeBusinessRole === 'owner'
-    || activeBusinessRole === 'branch admin'
-  const canViewPurchases = canViewProducts
+  const canViewProducts = canReadModule(
+    'products',
+    isSuperAdmin || activeBusinessRole === 'owner' || activeBusinessRole === 'branch admin',
+  )
+  const canViewProductQrCodes = canViewProducts
+  const canViewInventory = canReadModule(
+    'inventory',
+    isSuperAdmin || activeBusinessRole === 'owner' || activeBusinessRole === 'branch admin',
+  )
+  const canViewPurchases = canReadModule(
+    'purchases',
+    isSuperAdmin || activeBusinessRole === 'owner' || activeBusinessRole === 'branch admin',
+  )
   const canManageBrandManagement = isSuperAdmin || activeBusinessRole === 'owner'
-  const canManageProducts = isSuperAdmin || activeBusinessRole === 'owner'
-  const canManagePurchases = canManageProducts
+  const canManageProducts = canWriteModule(
+    'products',
+    isSuperAdmin || activeBusinessRole === 'owner',
+  )
+  const canManageInventory = canWriteModule(
+    'inventory',
+    isSuperAdmin || activeBusinessRole === 'owner',
+  )
+  const canManagePurchases = canWriteModule(
+    'purchases',
+    isSuperAdmin || activeBusinessRole === 'owner',
+  )
   const canManageBusinessAdministration = Boolean(authenticatedBusiness)
     && (isBusinessOwner || isSuperAdmin)
+  const accessControlNavItem = canManageBusinessAdministration ? (
+    <button
+      className={`nav-item ${activePage === 'Access Control' ? 'active' : ''}`}
+      onClick={() => {
+        setSidebarTooltip(null)
+        setActivePage('Access Control')
+        setMobileOpen(false)
+      }}
+      aria-label={bengali ? 'অ্যাক্সেস নিয়ন্ত্রণ' : 'Access Control'}
+      onMouseEnter={(event) => showSidebarTooltip(
+        bengali ? 'অ্যাক্সেস নিয়ন্ত্রণ' : 'Access Control',
+        event.currentTarget,
+      )}
+      onMouseLeave={() => setSidebarTooltip(null)}
+      onFocus={(event) => showSidebarTooltip(
+        bengali ? 'অ্যাক্সেস নিয়ন্ত্রণ' : 'Access Control',
+        event.currentTarget,
+      )}
+      onBlur={() => setSidebarTooltip(null)}
+    >
+      <ShieldCheck size={19} strokeWidth={1.8} />
+      <span>{bengali ? 'অ্যাক্সেস নিয়ন্ত্রণ' : 'Access Control'}</span>
+    </button>
+  ) : null
   const canViewWarehousePage = Boolean(authenticatedBusiness)
     && (canManageBusinessAdministration
       || activeBusinessRole === 'admin'
@@ -1063,15 +1179,20 @@ if (!authenticatedBusiness) {
               if (item.label === 'Warehouse Management') return canViewWarehousePage
               if (item.label === 'Accounts') return canManageBusinessAdministration
               if (item.label === 'Tax Management') return canViewBusinessTax
+              if (item.label === 'Dashboard') return canViewDashboard
               if (item.label === 'Business Types') return isSuperAdmin
               if (item.label === 'Product Units') return canViewProductUnits
               if (item.label === 'Categories') return canViewCategories
               if (item.label === 'Product Variants') return canViewProductVariants
               if (item.label === 'Brand Management') return canViewBrandManagement
               if (item.label === 'Products') return canViewProducts
-              if (item.label === 'Inventory') return canViewProducts
+              if (item.label === 'Inventory') return canViewInventory
+              if (item.label === 'Product QR Codes') return canViewProductQrCodes
               if (item.label === 'Purchase') return canViewPurchases
               if (item.label === 'Supplier') return canManagePurchases
+              if (item.label === 'Sales & POS') return canViewSales
+              if (item.label === 'Customers') return canViewCustomers
+              if (item.label === 'Reports') return Boolean(authenticatedBusiness)
               return true
             })
             if (visibleItems.length === 0) return null
@@ -1098,6 +1219,7 @@ if (!authenticatedBusiness) {
                   </button>
                 )
               })}
+              {group.title === 'Management' && !isSuperAdmin && accessControlNavItem}
             </div>
             )
           })}
@@ -1119,6 +1241,7 @@ if (!authenticatedBusiness) {
                 <Building2 size={19} strokeWidth={1.8} />
                 <span>Business Management</span>
               </button>
+              {accessControlNavItem}
             </div>
           )}
         </nav>
@@ -1226,21 +1349,23 @@ if (!authenticatedBusiness) {
             <div className="breadcrumb"><span>{bengali ? 'ব্যবসা' : 'Business'}</span><span className="crumb-separator">/</span><strong>{bengali ? pageNames[activePage] : activePage}</strong></div>
           </div>
           <div className="topbar-actions">
-            <button
-              type="button"
-              className="primary-button topbar-new-sale"
-              onClick={() => {
-                setSelectedSaleId(null)
-                setCollapsed(true)
-                setIsCreatingSale(true)
-                setActivePage('Sales & POS')
-              }}
-              title={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
-              aria-label={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
-            >
-              <Plus size={17} />
-              <span>{bengali ? 'নতুন বিক্রয়' : 'New Sale'}</span>
-            </button>
+            {canManageSales && (
+              <button
+                type="button"
+                className="primary-button topbar-new-sale"
+                onClick={() => {
+                  setSelectedSaleId(null)
+                  setCollapsed(true)
+                  setIsCreatingSale(true)
+                  setActivePage('Sales & POS')
+                }}
+                title={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+                aria-label={bengali ? 'নতুন বিক্রয়' : 'New Sale'}
+              >
+                <Plus size={17} />
+                <span>{bengali ? 'নতুন বিক্রয়' : 'New Sale'}</span>
+              </button>
+            )}
             <div className="search-box"><Search size={17} /><input placeholder={bengali ? 'খুঁজুন...' : 'Search anything...'} /></div>
             <div className="theme-control" ref={themeControlRef}>
             <button
@@ -1322,7 +1447,45 @@ if (!authenticatedBusiness) {
         </header>
 
         <div className={`page-content ${activePage === 'Settings' ? 'settings-page-active' : ''} ${activePage === 'Sales & POS' && isCreatingSale ? 'page-content-pos' : ''}`}>
-          {activePage === 'Dashboard' && (
+          {modulePermissionError && (
+            <div className="page-notice" role="alert">{modulePermissionError}</div>
+          )}
+          {activePage === 'Dashboard' && !canViewDashboard && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'ড্যাশবোর্ড দেখার অনুমতি নেই।' : 'You do not have permission to view the dashboard.'}
+            </div>
+          )}
+          {activePage === 'Products' && !canViewProducts && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'পণ্য দেখার অনুমতি নেই।' : 'You do not have permission to view products.'}
+            </div>
+          )}
+          {activePage === 'Inventory' && !canViewInventory && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'ইনভেন্টরি দেখার অনুমতি নেই।' : 'You do not have permission to view inventory.'}
+            </div>
+          )}
+          {activePage === 'Purchase' && !canViewPurchases && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'ক্রয় দেখার অনুমতি নেই।' : 'You do not have permission to view purchases.'}
+            </div>
+          )}
+          {activePage === 'Customers' && !canViewCustomers && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'গ্রাহক দেখার অনুমতি নেই।' : 'You do not have permission to view customers.'}
+            </div>
+          )}
+          {activePage === 'Sales & POS' && (!canViewSales || (isCreatingSale && !canManageSales)) && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'এই বিক্রয় কাজের অনুমতি নেই।' : 'You do not have permission to access this sales action.'}
+            </div>
+          )}
+          {activePage === 'Product QR Codes' && !canViewProductQrCodes && (
+            <div className="page-notice" role="alert">
+              {bengali ? 'পণ্য QR কোড দেখার অনুমতি নেই।' : 'You do not have permission to view product QR codes.'}
+            </div>
+          )}
+          {activePage === 'Dashboard' && canViewDashboard && (
             <section className="welcome-row">
               <div>
                 <h1>
@@ -1343,12 +1506,14 @@ if (!authenticatedBusiness) {
               </div>
             </section>
           )}
-          {activePage === 'Dashboard' && dashboardError && (
+          {activePage === 'Dashboard' && canViewDashboard && dashboardError && (
             <div className="page-notice" role="alert">{dashboardError}</div>
           )}
           {activePage !== 'Dashboard' &&
             activePage !== 'Sales & POS' &&
             activePage !== 'Inventory' &&
+            activePage !== 'Product QR Codes' &&
+            activePage !== 'Access Control' &&
             activePage !== 'Purchase' &&
             activePage !== 'Owner Management' && activePage !== 'Branch Management' &&
             activePage !== 'Warehouse Management' &&
@@ -1357,6 +1522,7 @@ if (!authenticatedBusiness) {
             activePage !== 'Product Units' && activePage !== 'Categories' &&
             activePage !== 'Customers' && activePage !== 'Supplier' &&
             activePage !== 'Products' &&
+            activePage !== 'Reports' &&
             activePage !== 'Product Variants' && activePage !== 'Brand Management' &&
             activePage !== 'Super Admin' && (
               <div className="page-notice">
@@ -1377,6 +1543,24 @@ if (!authenticatedBusiness) {
               canManage={authenticatedUser?.is_super_admin === true}
               canManageProductAssignments={isSuperAdmin || isBusinessOwner}
               showSeparateBusinessAssignments={showSeparateBusinessAssignments}
+            />
+          )}
+          {activePage === 'Reports' && authenticatedBusiness && (
+            <ReportsManagement
+              key={authenticatedBusiness.id}
+              businessId={authenticatedBusiness.id}
+              businessName={authenticatedBusiness.business_name}
+              branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              bengali={bengali}
+            />
+          )}
+          {activePage === 'Access Control' && canManageBusinessAdministration && authenticatedBusiness && (
+            <AccessControlManagement
+              key={authenticatedBusiness.id}
+              businessId={authenticatedBusiness.id}
+              businessName={authenticatedBusiness.business_name}
+              isSuperAdmin={isSuperAdmin}
+              bengali={bengali}
             />
           )}
           {activePage === 'Accounts' && canManageBusinessAdministration && (
@@ -1459,13 +1643,31 @@ if (!authenticatedBusiness) {
               businessId={authenticatedBusiness?.id ?? null}
             />
           )}
-          {activePage === 'Inventory' && canViewProducts && (
+          {activePage === 'Inventory' && canViewInventory && (
             <InventoryManagement
               key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
               businessId={authenticatedBusiness?.id ?? null}
               bengali={bengali}
-              canManageStock={canManageProducts}
+              canManageStock={canManageInventory}
+              branches={accessibleBranches}
+              onBranchChange={(branchId) => {
+                const nextSelection = branchId ?? 'all'
+                setSelectedBranchId(nextSelection)
+                if (authenticatedBusiness) {
+                  sessionStorage.setItem(
+                    `nokshighor-selected-branch:${authenticatedBusiness.id}`,
+                    nextSelection,
+                  )
+                }
+              }}
+            />
+          )}
+          {activePage === 'Product QR Codes' && canViewProductQrCodes && (
+            <ProductQrLabels
+              key={`${authenticatedBusiness?.id ?? 'business'}-${activeBusinessRole ?? 'super-admin'}`}
+              branchId={selectedBranchId === 'all' ? null : selectedBranchId}
+              bengali={bengali}
             />
           )}
           {activePage === 'Purchase' && canViewPurchases && (
@@ -1484,18 +1686,20 @@ if (!authenticatedBusiness) {
               bengali={bengali}
             />
           )}
-          {activePage === 'Customers' && authenticatedBusiness && (
+          {activePage === 'Customers' && canViewCustomers && authenticatedBusiness && (
             <CustomersManagement
               key={`${authenticatedBusiness.id}-${selectedBranchId}`}
               businessId={authenticatedBusiness.id}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
               canViewFinancials={canViewSalesProfit}
-              canEditCustomers={isSuperAdmin || activeBusinessRole === 'owner'}
+              canViewSales={canViewSales}
+              canManageSales={canManageSales}
+              canEditCustomers={canManageCustomers}
               bengali={bengali}
             />
           )}
 
-          {activePage === 'Sales & POS' && !isCreatingSale && !selectedSaleId && (
+          {activePage === 'Sales & POS' && canViewSales && !isCreatingSale && !selectedSaleId && (
             <section className="panel transactions-panel">
               <div className="panel-header sales-list-header">
                 <div>
@@ -1715,15 +1919,16 @@ if (!authenticatedBusiness) {
               )}
             </section>
           )}
-          {activePage === 'Sales & POS' && selectedSaleId && (
+          {activePage === 'Sales & POS' && canViewSales && selectedSaleId && (
             <SaleDetails
               saleId={selectedSaleId}
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
               canViewProfit={isSuperAdmin || activeBusinessRole === 'owner'}
+              canManageSales={canManageSales}
               onBack={() => setSelectedSaleId(null)}
             />
           )}
-          {activePage === 'Sales & POS' && isCreatingSale && (
+          {activePage === 'Sales & POS' && canManageSales && isCreatingSale && (
             <NewSaleForm
               branchId={selectedBranchId === 'all' ? null : selectedBranchId}
               businessId={authenticatedBusiness?.id ?? null}
@@ -1736,7 +1941,7 @@ if (!authenticatedBusiness) {
               }}
             />
           )}
-          {activePage === 'Dashboard' && (
+          {activePage === 'Dashboard' && canViewDashboard && (
             <section className="stats-grid">
             {visibleStats.map((stat) => {
               const Icon = stat.icon
@@ -1767,7 +1972,7 @@ if (!authenticatedBusiness) {
             })}
           </section>
         )}
-        {activePage === 'Dashboard' && (
+        {activePage === 'Dashboard' && canViewDashboard && (
           <section className="dashboard-grid">
             <article className="panel sales-panel">
               <div className="panel-header">
@@ -1942,7 +2147,7 @@ if (!authenticatedBusiness) {
             </article>
           </section>
         )}
-        {activePage === 'Dashboard' && (
+        {activePage === 'Dashboard' && canViewDashboard && (
           <section className="panel low-stock-products-panel">
             <div className="panel-header">
               <div>
@@ -1995,7 +2200,7 @@ if (!authenticatedBusiness) {
             )}
           </section>
         )}
-        {activePage === 'Dashboard' && (
+        {activePage === 'Dashboard' && canViewDashboard && (
           <section
             className={`panel top-products-panel${topProductsVisible ? ' in-view' : ''}`}
             ref={setTopProductsPanel}
@@ -2059,7 +2264,7 @@ if (!authenticatedBusiness) {
             )}
           </section>
         )}
-        {activePage === 'Dashboard' && (
+        {activePage === 'Dashboard' && canViewDashboard && (
           <section className="panel transactions-panel">
             <div className="panel-header">
               <div><h2>{bengali ? 'সাম্প্রতিক লেনদেন' : 'Recent Transactions'}</h2><p>{bengali ? 'নির্বাচিত সময়ের ব্যবসায়িক লেনদেন' : 'Transactions during the selected period'}</p></div>

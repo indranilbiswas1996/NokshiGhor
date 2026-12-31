@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user, get_db
+from app.core.dependencies import get_current_user, get_db, require_module_access
 from app.schemas.product import (
     ProductListResponse,
     ProductImageCreateRequest,
@@ -17,7 +17,10 @@ from app.schemas.product import (
 )
 from app.services import product_service
 
-router = APIRouter(tags=["Products"])
+router = APIRouter(
+    tags=["Products"],
+    dependencies=[Depends(require_module_access("products"))],
+)
 
 
 @router.get(

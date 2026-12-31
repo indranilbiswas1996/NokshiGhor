@@ -60,6 +60,30 @@ export interface InventoryListResponse {
   summary: InventorySummary
 }
 
+export interface ProductQrLabelBranch {
+  id: string
+  branch_name: string
+}
+
+export interface ProductQrLabelItem {
+  product_id: string
+  branch_id: string
+  branch_name: string
+  product_name: string
+  sku: string | null
+  barcode: string | null
+  manufacturer_qr: string | null
+  stock_status: InventoryStatus
+  input_tax_recoverable_quantity: number
+  input_tax_non_recoverable_quantity: number
+  warehouse_names: string[]
+}
+
+export interface ProductQrLabelListResponse {
+  branches: ProductQrLabelBranch[]
+  items: ProductQrLabelItem[]
+}
+
 export interface ProductStockTransaction {
   transaction_id: string
   movement_type: 'purchase_in' | 'sale_out' | 'opening_in'
@@ -96,6 +120,15 @@ export const inventoryApi = {
     const response = await apiClient.get<InventoryListResponse>('/inventory', {
       params: branchId ? { branch_id: branchId } : undefined,
     })
+    return response.data
+  },
+  async getProductQrLabels(
+    branchId?: string | null,
+  ): Promise<ProductQrLabelListResponse> {
+    const response = await apiClient.get<ProductQrLabelListResponse>(
+      '/inventory/qr-labels',
+      { params: branchId ? { branch_id: branchId } : undefined },
+    )
     return response.data
   },
   async getProductStockTransactions(productId: string): Promise<ProductStockTransactionsResponse> {

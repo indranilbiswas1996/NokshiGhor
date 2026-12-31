@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -188,6 +188,69 @@ def require_permission(permission_key: str):
         return current_business
 
     return permission_checker
+
+
+def require_module_access(module: str, *, write: bool | None = None):
+    allowed_modules = {
+        "dashboard",
+        "products",
+        "inventory",
+        "purchases",
+        "sales",
+        "customers",
+    }
+    if module not in allowed_modules:
+        raise ValueError(f"Unknown access-control module: {module}")
+
+    def module_access_checker(
+        request: Request,
+        current_user=Depends(get_current_user),
+        current_business=Depends(get_current_business),
+        db: Session = Depends(get_db),
+    ):
+        path_business_id = request.path_params.get("business_id")
+        if path_business_id:
+            try:
+                requested_business_id = UUID(str(path_business_id))
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="A valid business ID is required",
+                ) from error
+            if requested_business_id != UUID(str(current_business["id"])):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="The requested business does not match the selected business",
+                )
+
+        is_write = write if write is not None else request.method not in {
+            "GET",
+            "HEAD",
+            "OPTIONS",
+        }
+        permission_key = f"{module}.{'manage' if is_write else 'view'}"
+        is_super_admin = db.execute(
+            text("SELECT public.fn_is_super_admin(CAST(:user_id AS UUID))"),
+            {"user_id": current_user["id"]},
+        ).scalar_one()
+        if is_super_admin:
+            return current_business
+
+        allowed = user_has_permission(
+            db=db,
+            user_id=current_user["id"],
+            business_id=current_business["id"],
+            permission_key=permission_key,
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to perform this action",
+            )
+
+        return current_business
+
+    return module_access_checker
 
 
 def require_tax_context(permission_key: str):

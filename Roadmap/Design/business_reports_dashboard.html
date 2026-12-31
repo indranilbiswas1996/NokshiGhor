@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BUSINESS REPORTS · Sofdvine</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #F8FAFC;
+            color: #0F172A;
+            -webkit-font-smoothing: antialiased;
+        }
+        @keyframes pulse-dot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.45); opacity: 0.55; }
+        }
+        .animate-pulse-dot {
+            animation: pulse-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes modal-in {
+            from { opacity: 0; transform: translateY(10px) scale(0.985); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-modal-in {
+            animation: modal-in 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes fade-in-up {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fade-in-up 0.24s ease-out forwards;
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #F1F5F9; }
+        ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+        @media print {
+            body > *:not(#reportModal) { display: none !important; }
+            #reportModal { position: static !important; background: transparent !important; padding: 0 !important; }
+            #modalPanel { max-height: none !important; box-shadow: none !important; border: none !important; }
+            #modalControls, #modalTabBar, #modalCloseBtn { display: none !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1">
+
+        <!-- 1. Header -->
+        <header class="mb-8">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                    <p class="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600 mb-1">BUSINESS REPORTS</p>
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Reports</h1>
+                    <p class="mt-1 text-sm text-slate-500">Generate business reports, with access based on the shop’s subscription.</p>
+                </div>
+
+                <!-- Right Header Controls -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/80">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                        Sample report data
+                    </span>
+                </div>
+            </div>
+
+            <!-- Subtext Metadata Pill -->
+            <div class="mt-4 inline-flex flex-wrap items-center gap-2 px-3.5 py-2 bg-white border border-slate-200 rounded-xl shadow-xs text-xs text-slate-600">
+                <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+                </svg>
+                <span class="font-semibold text-slate-900">Sofdvine</span>
+                <span class="text-slate-300">·</span>
+                <span>Report access is assigned from <button type="button" onclick="showToast('Report access is managed in Sofdvine Access Control.')" class="font-medium text-indigo-600 hover:text-indigo-700 underline underline-offset-2 decoration-indigo-200 hover:decoration-indigo-400">Access Control</button>.</span>
+            </div>
+
+            <!-- 2. Subscription Card -->
+            <section class="mt-6 bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                <div class="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <h2 class="text-sm font-semibold text-slate-900">Business subscription</h2>
+                            <span class="text-slate-300 hidden sm:inline">•</span>
+                            <p class="text-xs text-slate-500">The assigned plan controls which reports are available.</p>
+                        </div>
+                        <div class="mt-3.5 flex flex-wrap items-center gap-3">
+                            <!-- Plan Badge -->
+                            <div id="planBannerBadge" class="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-sm border border-indigo-500/30">
+                                <svg class="w-4 h-4 text-indigo-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 3h12l4 6-10 13L2 9l4-6z" />
+                                </svg>
+                                <span id="planBannerText" class="text-sm font-semibold tracking-wide">Diamond · ₹19,999</span>
+                            </div>
+
+                            <!-- Active Pill -->
+                            <span id="planStatusPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span class="relative flex h-2 w-2">
+                                    <span class="animate-pulse-dot absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                    <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                </span>
+                                Active
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Dates & Plan Toggle -->
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-5 lg:border-l lg:border-slate-100 lg:pl-6">
+                        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                            <div>
+                                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Subscription date</p>
+                                <p class="mt-0.5 text-sm font-semibold text-slate-800 tabular-nums">31/12/2026</p>
+                            </div>
+                            <span class="hidden sm:block w-px h-7 bg-slate-200"></span>
+                            <div>
+                                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Expiry date</p>
+                                <p class="mt-0.5 text-sm font-semibold text-slate-800 tabular-nums">7/1/2027</p>
+                            </div>
+                        </div>
+
+                        <!-- Interactive Plan Toggle -->
+                        <div class="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 shrink-0" role="group" aria-label="Subscription Plan Preview">
+                            <button type="button" id="toggleDiamond" onclick="setPlanPreview('diamond')" class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-indigo-700 shadow-sm">
+                                Diamond Plan
+                            </button>
+                            <button type="button" id="toggleBasic" onclick="setPlanPreview('basic')" class="px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900">
+                                Preview Basic Plan
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </header>
+
+        <!-- 3. Toolbar & Report Library -->
+        <section aria-label="Report Library">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h2 class="text-lg font-semibold text-slate-900">Report library</h2>
+                    <span id="libraryCounterBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        9 of 9 reports available
+                    </span>
+                </div>
+
+                <!-- Search + Generate All Visible -->
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
+                    <div class="relative w-full sm:w-64">
+                        <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+                        </svg>
+                        <input id="searchInput" type="text" oninput="renderLibrary()" placeholder="Search reports..." class="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all shadow-xs">
+                    </div>
+
+                    <button type="button" onclick="openBatchModal()" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap">
+                        <svg class="w-3.5 h-3.5 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                        </svg>
+                        Generate all visible
+                    </button>
+                </div>
+            </div>
+
+            <!-- Category Filter Pills -->
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-2 mb-5 no-scrollbar" id="categoryFilters">
+                <button type="button" data-cat="All" onclick="filterCategory('All')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-900 text-white shadow-xs shrink-0">All</button>
+                <button type="button" data-cat="Sales" onclick="filterCategory('Sales')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Sales</button>
+                <button type="button" data-cat="Inventory" onclick="filterCategory('Inventory')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Inventory</button>
+                <button type="button" data-cat="Purchases" onclick="filterCategory('Purchases')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Purchases</button>
+                <button type="button" data-cat="Tax" onclick="filterCategory('Tax')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Tax</button>
+                <button type="button" data-cat="Customers" onclick="filterCategory('Customers')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Customers</button>
+                <button type="button" data-cat="Finance" onclick="filterCategory('Finance')" class="cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0">Finance</button>
+            </div>
+
+            <!-- 4. Report Library Grid (3 Columns Desktop) -->
+            <div id="libraryGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <!-- Populated dynamically by JS -->
+            </div>
+
+            <!-- Empty Search State -->
+            <div id="emptyState" class="hidden py-14 text-center bg-white border border-slate-200 border-dashed rounded-2xl">
+                <p class="text-sm font-semibold text-slate-800">No matching reports found</p>
+                <p class="text-xs text-slate-500 mt-1">Try clearing your search or switching the category filter to All.</p>
+            </div>
+        </section>
+
+    </div>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-200 bg-white mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>© 2026 Sofdvine · Business Reports Suite. All figures shown are illustrative sample data.</p>
+            <p>Active view: <strong id="footerPlanLabel" class="text-slate-800">Diamond Plan (9 of 9)</strong></p>
+        </div>
+    </footer>
+
+    <!-- Report Generator & Live Preview MODAL -->
+    <div id="reportModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="modalTitle" onclick="handleBackdropClick(event)">
+        <div id="modalPanel" class="animate-modal-in w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+
+            <!-- Optional Batch Switcher Tab Bar (Shown in "Generate all visible" mode) -->
+            <div id="modalTabBar" class="hidden px-4 sm:px-6 pt-3 pb-2 bg-slate-50 border-b border-slate-200 overflow-x-auto no-scrollbar">
+                <div class="flex items-center gap-1.5" id="modalTabsList">
+                    <!-- Tabs rendered by JS -->
+                </div>
+            </div>
+
+            <!-- Modal Header -->
+            <div class="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-white">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                        <span id="modalCategoryBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border">Sales</span>
+                        <span id="modalPlanTag" class="text-[11px] font-medium text-emerald-700">Included</span>
+                    </div>
+                    <h3 id="modalTitle" class="text-lg font-semibold text-slate-900 truncate">Sales Summary</h3>
+                    <p id="modalDesc" class="text-xs text-slate-500 mt-0.5">Review net sales, discounts, returns, and order count.</p>
+                </div>
+                <button type="button" id="modalCloseBtn" onclick="closeModal()" aria-label="Close modal" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Modal Controls Bar (Hidden when report is locked) -->
+            <div id="modalControls" class="px-5 sm:px-6 py-3.5 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div id="modalPeriodContainer" class="w-full sm:w-64">
+                    <!-- Dynamic period dropdown or disabled snapshot chip -->
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="modalGenerateBtn" onclick="generateActiveReport()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white text-xs font-semibold shadow-xs transition-all">
+                        <svg class="w-3.5 h-3.5 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                        </svg>
+                        Generate report
+                    </button>
+                    <button type="button" id="modalExportBtn" onclick="exportActiveCSV()" class="hidden inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors">
+                        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+                        </svg>
+                        Export CSV
+                    </button>
+                    <button type="button" id="modalPrintBtn" onclick="window.print()" class="hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors">
+                        Print
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modal Preview Body -->
+            <div id="modalBody" class="p-5 sm:p-6 overflow-y-auto flex-1 bg-white">
+                <!-- Populated dynamically by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Subtle Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg border border-slate-700/60">
+        <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="toastMsg">Done</span>
+    </div>
+
+    <script>
+        // Application state
+        let currentPlan = 'diamond'; // 'diamond' (9/9) or 'basic' (4/9 preview)
+        let currentCategory = 'All';
+        let activeReportId = null;
+        let batchReportIds = []; // Non-empty when opened via "Generate all visible"
+        const generatedState = {};
+        const selectedPeriods = {};
+
+        const categoryColors = {
+            Sales: 'bg-blue-50 text-blue-700 border-blue-200/80',
+            Inventory: 'bg-violet-50 text-violet-700 border-violet-200/80',
+            Purchases: 'bg-cyan-50 text-cyan-700 border-cyan-200/80',
+            Tax: 'bg-amber-50 text-amber-700 border-amber-200/80',
+            Customers: 'bg-rose-50 text-rose-700 border-rose-200/80',
+            Finance: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+        };
+
+        // 9 Reports Dataset tailored for Sofdvine (electrical supplies)
+        const reports = [
+            {
+                id: 'sales-summary',
+                title: 'Sales Summary',
+                category: 'Sales',
+                description: 'Review net sales, discounts, returns, and order count.',
+                tag: 'Sales · Date range',
+                periodType: 'date-range',
+                minPlan: 'basic',
+                kpis: [
+                    { label: 'Net Sales', value: '₹4,82,650', sub: '+11.4% vs prior' },
+                    { label: 'Order Count', value: '342', sub: 'Avg ₹1,411' },
+                    { label: 'Discounts', value: '₹18,400', sub: '3.7% of gross' },
+                    { label: 'Returns', value: '₹6,250', sub: '4 orders' }
+                ],
+                headers: ['Channel', 'Orders', 'Gross Sales', 'Discounts', 'Net Sales'],
+                rows: [
+                    ['POS Counter', '224', '₹3,24,500', '₹11,200', '₹3,13,300'],
+                    ['B2B Contractor', '68', '₹1,32,800', '₹5,800', '₹1,27,000'],
+                    ['WhatsApp / Phone', '50', '₹43,750', '₹1,400', '₹42,350']
+                ]
+            },
+            {
+                id: 'low-stock-products',
+                title: 'Low Stock Products',
+                category: 'Inventory',
+                description: 'Find products that need replenishment right now.',
+                tag: 'Inventory · No date filter',
+                periodType: 'snapshot',
+                minPlan: 'basic',
+                kpis: [
+                    { label: 'Critical SKUs', value: '12', sub: 'Below reorder level' },
+                    { label: 'Out of Stock', value: '3', sub: 'Immediate PO' },
+                    { label: 'Est. Reorder Cost', value: '₹64,800', sub: 'To reach par' }
+                ],
+                headers: ['SKU', 'Product Name', 'In Stock', 'Reorder Level', 'Status'],
+                rows: [
+                    ['ANC-204', 'Anchor Roma 6A Switch (Box)', '4', '20', 'Critical'],
+                    ['HAV-881', 'Havells 32A DP MCB', '0', '10', 'Out of Stock'],
+                    ['FIN-109', 'Finolex 1.5 sqmm Wire 90m', '6', '25', 'Low Stock'],
+                    ['PRT-310', 'Pritam 18W LED Panel Light', '11', '30', 'Low Stock']
+                ]
+            },
+            {
+                id: 'product-wise-sales',
+                title: 'Product-wise Sales',
+                category: 'Sales',
+                description: 'Compare quantity sold and sales value by product.',
+                tag: 'Sales · Date range',
+                periodType: 'date-range',
+                minPlan: 'basic',
+                kpis: [
+                    { label: 'Units Sold', value: '1,846', sub: 'Across 84 SKUs' },
+                    { label: 'Top Product', value: 'Finolex Wire', sub: '₹1,14,200' },
+                    { label: 'Avg. Margin', value: '24.8%', sub: '+1.3% MoM' }
+                ],
+                headers: ['Product', 'Brand', 'Qty Sold', 'Sales Value', 'Share'],
+                rows: [
+                    ['2.5 sqmm FR Cable 90m', 'Finolex', '62', '₹1,14,200', '23.7%'],
+                    ['Roma 6A 1-Way Switch', 'Anchor', '680', '₹47,600', '9.9%'],
+                    ['18W LED Panel Cool White', 'Pritam', '145', '₹58,800', '12.2%'],
+                    ['32A Single Pole MCB', 'Havells', '124', '₹44,100', '9.1%']
+                ]
+            },
+            {
+                id: 'purchase-summary',
+                title: 'Purchase Summary',
+                category: 'Purchases',
+                description: 'Track supplier purchases, received stock, and totals.',
+                tag: 'Purchases · Date range',
+                periodType: 'date-range',
+                minPlan: 'diamond',
+                kpis: [
+                    { label: 'Total Purchases', value: '₹3,48,900', sub: '18 supplier bills' },
+                    { label: 'Items Received', value: '1,420', sub: 'Units stocked' },
+                    { label: 'Pending Bills', value: '₹42,500', sub: 'Due in 15 days' }
+                ],
+                headers: ['Supplier', 'PO Count', 'Received Qty', 'Total Value', 'Status'],
+                rows: [
+                    ['Havells Regional Depot', '6', '380', '₹1,62,400', 'Paid'],
+                    ['Anchor Electricals Dist.', '7', '640', '₹1,18,000', 'Paid'],
+                    ['Finolex / Pritam Hub', '5', '400', '₹68,500', 'Partial']
+                ]
+            },
+            {
+                id: 'inventory-valuation',
+                title: 'Inventory Valuation',
+                category: 'Inventory',
+                description: 'See the current stock quantity and purchase value.',
+                tag: 'Inventory · No date filter',
+                periodType: 'snapshot',
+                minPlan: 'basic',
+                kpis: [
+                    { label: 'Total Stock Qty', value: '4,920', sub: 'Units on hand' },
+                    { label: 'Purchase Value', value: '₹11,84,300', sub: 'At landed cost' },
+                    { label: 'Est. Retail Value', value: '₹15,12,000', sub: '27.6% markup' }
+                ],
+                headers: ['Category', 'SKU Count', 'Total Qty', 'Purchase Value', '% Share'],
+                rows: [
+                    ['Wires & Cables', '18', '410', '₹4,62,000', '39.0%'],
+                    ['Switches & Sockets', '42', '2,860', '₹3,18,500', '26.9%'],
+                    ['LED Panels & Bulbs', '24', '1,180', '₹2,14,800', '18.1%'],
+                    ['MCBs & Distribution', '12', '470', '₹1,89,000', '16.0%']
+                ]
+            },
+            {
+                id: 'tax-summary',
+                title: 'Tax Summary',
+                category: 'Tax',
+                description: 'Summarize collected and recoverable tax for filing.',
+                tag: 'Tax · Financial year',
+                periodType: 'financial-year',
+                minPlan: 'diamond',
+                kpis: [
+                    { label: 'GST Collected (Output)', value: '₹2,14,680', sub: 'FY 2026-27' },
+                    { label: 'Recoverable ITC', value: '₹1,52,140', sub: 'Verified bills' },
+                    { label: 'Net Tax Payable', value: '₹62,540', sub: 'GSTR-3B ready' }
+                ],
+                headers: ['GST Slab', 'Taxable Value', 'CGST', 'SGST', 'Total Tax'],
+                rows: [
+                    ['18% (Cables, Switches, MCBs)', '₹9,82,000', '₹88,380', '₹88,380', '₹1,76,760'],
+                    ['12% (LED Panels)', '₹3,16,000', '₹18,960', '₹18,960', '₹37,920']
+                ]
+            },
+            {
+                id: 'customer-balances',
+                title: 'Customer Balances',
+                category: 'Customers',
+                description: 'Review customer balances and amounts due today.',
+                tag: 'Customers · No date filter',
+                periodType: 'snapshot',
+                minPlan: 'diamond',
+                kpis: [
+                    { label: 'Total Receivable', value: '₹1,28,450', sub: '14 credit accounts' },
+                    { label: 'Due Today', value: '₹34,200', sub: '4 invoices' },
+                    { label: 'Overdue > 30d', value: '₹18,600', sub: 'Follow-up needed' }
+                ],
+                headers: ['Customer / Firm', 'Invoices', 'Total Due', 'Due Today', 'Aging'],
+                rows: [
+                    ['Sen Electrical Contractors', '4', '₹48,500', '₹18,000', '15 days'],
+                    ['Roy Builders & Interiors', '3', '₹38,200', '₹16,200', '32 days'],
+                    ['Das Hardware Store', '2', '₹23,150', '₹0', '7 days'],
+                    ['Banerjee Home Works', '1', '₹18,600', '₹0', '41 days']
+                ]
+            },
+            {
+                id: 'profit-and-loss',
+                title: 'Profit & Loss',
+                category: 'Finance',
+                description: 'Compare income, cost of goods, and operating expenses.',
+                tag: 'Finance · Financial year',
+                periodType: 'financial-year',
+                minPlan: 'diamond',
+                kpis: [
+                    { label: 'Total Income', value: '₹42,80,000', sub: 'FY 2026-27' },
+                    { label: 'Cost of Goods', value: '₹31,45,000', sub: '73.5% of sales' },
+                    { label: 'Operating Exp.', value: '₹5,18,000', sub: 'Rent, staff, util.' },
+                    { label: 'Net Profit', value: '₹6,17,000', sub: '14.4% margin' }
+                ],
+                headers: ['Line Item', 'FY 2026-27 (YTD)', '% of Income', 'Note'],
+                rows: [
+                    ['Gross Sales Income', '₹42,80,000', '100.0%', 'Net of returns'],
+                    ['Cost of Goods Sold (COGS)', '-₹31,45,000', '73.5%', 'Anchor, Havells, Finolex'],
+                    ['Gross Profit', '₹11,35,000', '26.5%', 'Healthy retail margin'],
+                    ['Operating Expenses', '-₹5,18,000', '12.1%', 'Includes salaries & rent'],
+                    ['Net Profit', '₹6,17,000', '14.4%', 'Before income tax']
+                ]
+            },
+            {
+                id: 'stock-movement',
+                title: 'Stock Movement',
+                category: 'Inventory',
+                description: 'Follow stock received, sold, returned, and adjusted.',
+                tag: 'Inventory · Date range',
+                periodType: 'date-range',
+                minPlan: 'diamond',
+                kpis: [
+                    { label: 'Stock Received', value: '+1,420', sub: 'From suppliers' },
+                    { label: 'Stock Sold', value: '-1,846', sub: 'POS & B2B' },
+                    { label: 'Returns', value: '+38', sub: 'Customer returns' },
+                    { label: 'Adjustments', value: '-14', sub: 'Audit write-off' }
+                ],
+                headers: ['SKU / Product', 'Received', 'Sold', 'Returned', 'Adjusted'],
+                rows: [
+                    ['Finolex 2.5 sqmm Cable', '+80', '-62', '+2', '0'],
+                    ['Anchor Roma 6A Switch', '+400', '-680', '+15', '-5'],
+                    ['Pritam 18W LED Panel', '+210', '-145', '+6', '-2'],
+                    ['Havells 32A DP MCB', '+150', '-124', '+3', '-1']
+                ]
+            }
+        ];
+
+        function isReportLocked(report) {
+            return currentPlan === 'basic' && report.minPlan === 'diamond';
+        }
+
+        function getFilteredReports() {
+            const query = document.getElementById('searchInput').value.toLowerCase().trim();
+            return reports.filter(r => {
+                const matchCat = currentCategory === 'All' || r.category === currentCategory;
+                const matchSearch = r.title.toLowerCase().includes(query)
+                    || r.description.toLowerCase().includes(query)
+                    || r.category.toLowerCase().includes(query)
+                    || r.tag.toLowerCase().includes(query);
+                return matchCat && matchSearch;
+            });
+        }
+
+        function setPlanPreview(plan) {
+            currentPlan = plan;
+            const dBtn = document.getElementById('toggleDiamond');
+            const bBtn = document.getElementById('toggleBasic');
+            const bannerText = document.getElementById('planBannerText');
+            const footerLabel = document.getElementById('footerPlanLabel');
+
+            if (plan === 'diamond') {
+                dBtn.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-indigo-700 shadow-sm';
+                bBtn.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900';
+                bannerText.textContent = 'Diamond · ₹19,999';
+                footerLabel.textContent = 'Diamond Plan (9 of 9)';
+            } else {
+                bBtn.className = 'px-3 py-1.5 text-xs font-semibold rounded-lg transition-all bg-white text-slate-900 shadow-sm';
+                dBtn.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-600 hover:text-slate-900';
+                bannerText.textContent = 'Basic Preview · ₹4,999';
+                footerLabel.textContent = 'Basic Plan Preview (4 of 9)';
+            }
+
+            renderLibrary();
+
+            // If modal is currently open, refresh its view to reflect plan change
+            if (!document.getElementById('reportModal').classList.contains('hidden') && activeReportId) {
+                renderModalContent();
+            }
+        }
+
+        function filterCategory(cat) {
+            currentCategory = cat;
+            document.querySelectorAll('.cat-btn').forEach(btn => {
+                if (btn.dataset.cat === cat) {
+                    btn.className = 'cat-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-900 text-white shadow-xs shrink-0';
+                } else {
+                    btn.className = 'cat-btn px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 shrink-0';
+                }
+            });
+            renderLibrary();
+        }
+
+        function renderLibrary() {
+            const availableCount = reports.filter(r => !isReportLocked(r)).length;
+            const counterText = `${availableCount} of ${reports.length} reports available`;
+            const badge = document.getElementById('libraryCounterBadge');
+            badge.textContent = counterText;
+            badge.className = availableCount === 9
+                ? 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200';
+
+            const filtered = getFilteredReports();
+            const libraryGrid = document.getElementById('libraryGrid');
+            const emptyState = document.getElementById('emptyState');
+
+            if (filtered.length === 0) {
+                libraryGrid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            libraryGrid.innerHTML = filtered.map(r => {
+                const locked = isReportLocked(r);
+                const generated = !!generatedState[r.id];
+                return `
+                <button type="button" onclick="openSingleModal('${r.id}')" class="text-left group bg-white border border-slate-200 ${locked ? 'hover:border-slate-300 opacity-90' : 'hover:border-indigo-300'} rounded-2xl p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-4">
+                    <div>
+                        <div class="flex items-start justify-between gap-2 mb-2.5">
+                            <h3 class="text-sm font-semibold text-slate-900 ${locked ? '' : 'group-hover:text-indigo-700'} transition-colors">${r.title}</h3>
+                            ${locked
+                                ? `<span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                                     Diamond
+                                   </span>`
+                                : `<span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Included</span>`
+                            }
+                        </div>
+                        <p class="text-xs text-slate-500 leading-relaxed">${r.description}</p>
+                    </div>
+                    <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-medium">
+                        <span class="text-slate-500">${r.tag}</span>
+                        ${locked
+                            ? `<span class="text-slate-400 group-hover:text-slate-600 transition-colors">Locked</span>`
+                            : `<span class="text-indigo-600 group-hover:translate-x-0.5 transition-transform inline-flex items-center gap-1">
+                                 ${generated ? 'View preview →' : 'Open generator →'}
+                               </span>`
+                        }
+                    </div>
+                </button>
+                `;
+            }).join('');
+        }
+
+        // Open modal for a single report card
+        function openSingleModal(id) {
+            batchReportIds = [];
+            activeReportId = id;
+            showModal();
+            renderModalContent();
+        }
+
+        // Open modal in batch mode for "Generate all visible"
+        function openBatchModal() {
+            const visibleUnlocked = getFilteredReports().filter(r => !isReportLocked(r));
+            if (visibleUnlocked.length === 0) {
+                showToast('No unlocked reports match your current filter.');
+                return;
+            }
+            visibleUnlocked.forEach(r => { generatedState[r.id] = true; });
+            batchReportIds = visibleUnlocked.map(r => r.id);
+            activeReportId = batchReportIds[0];
+            showModal();
+            renderModalContent();
+            showToast(`Generated ${visibleUnlocked.length} sample reports.`);
+        }
+
+        function showModal() {
+            const modal = document.getElementById('reportModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('reportModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.body.classList.remove('overflow-hidden');
+            activeReportId = null;
+            batchReportIds = [];
+        }
+
+        function handleBackdropClick(e) {
+            if (e.target.id === 'reportModal') closeModal();
+        }
+
+        // Keyboard Escape support
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !document.getElementById('reportModal').classList.contains('hidden')) {
+                closeModal();
+            }
+        });
+
+        function switchModalTab(id) {
+            activeReportId = id;
+            renderModalContent();
+        }
+
+        function renderModalContent() {
+            const r = reports.find(item => item.id === activeReportId);
+            if (!r) return;
+
+            const locked = isReportLocked(r);
+            const generated = !!generatedState[r.id];
+
+            // Batch switcher tab bar
+            const tabBar = document.getElementById('modalTabBar');
+            const tabsList = document.getElementById('modalTabsList');
+            if (batchReportIds.length > 1) {
+                tabBar.classList.remove('hidden');
+                tabsList.innerHTML = batchReportIds.map(id => {
+                    const item = reports.find(x => x.id === id);
+                    const isActive = id === activeReportId;
+                    return `<button type="button" onclick="switchModalTab('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all ${isActive ? 'bg-slate-900 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}">${item.title}</button>`;
+                }).join('');
+            } else {
+                tabBar.classList.add('hidden');
+            }
+
+            // Header details
+            const badge = document.getElementById('modalCategoryBadge');
+            badge.textContent = r.category;
+            badge.className = `inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${categoryColors[r.category] || 'bg-slate-100 text-slate-700 border-slate-200'}`;
+
+            const planTag = document.getElementById('modalPlanTag');
+            planTag.textContent = locked ? 'Diamond Plan Required' : 'Included';
+            planTag.className = locked ? 'text-[11px] font-semibold text-amber-700' : 'text-[11px] font-medium text-emerald-700';
+
+            document.getElementById('modalTitle').textContent = r.title;
+            document.getElementById('modalDesc').textContent = r.description;
+
+            const controls = document.getElementById('modalControls');
+            const body = document.getElementById('modalBody');
+
+            // Locked Upgrade State
+            if (locked) {
+                controls.classList.add('hidden');
+                body.innerHTML = `
+                    <div class="py-12 px-4 flex flex-col items-center justify-center text-center">
+                        <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-sm mb-4">
+                            <svg class="w-6 h-6 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                            </svg>
+                        </div>
+                        <h4 class="text-base font-semibold text-slate-900">Upgrade to Diamond Plan</h4>
+                        <p class="text-xs text-slate-500 mt-1.5 max-w-md leading-relaxed">
+                            <strong>${r.title}</strong> is included in the <strong>Diamond · ₹19,999</strong> subscription. Switch back from the Basic Plan preview to generate this report.
+                        </p>
+                        <button type="button" onclick="setPlanPreview('diamond')" class="mt-5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-colors">
+                            Switch back to Diamond Plan
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            // Unlocked controls bar
+            controls.classList.remove('hidden');
+            const defaultPeriod = r.periodType === 'financial-year' ? 'FY 2026-27' : 'Current month';
+            const activePeriod = selectedPeriods[r.id] || defaultPeriod;
+            const periodContainer = document.getElementById('modalPeriodContainer');
+
+            if (r.periodType === 'date-range') {
+                periodContainer.innerHTML = `
+                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Report period</label>
+                    <select onchange="selectedPeriods['${r.id}'] = this.value" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option ${activePeriod === 'Current month' ? 'selected' : ''}>Current month</option>
+                        <option ${activePeriod === 'Last month' ? 'selected' : ''}>Last month</option>
+                        <option ${activePeriod === 'Quarter' ? 'selected' : ''}>Quarter</option>
+                    </select>
+                `;
+            } else if (r.periodType === 'financial-year') {
+                periodContainer.innerHTML = `
+                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Report period</label>
+                    <select onchange="selectedPeriods['${r.id}'] = this.value" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        <option ${activePeriod === 'FY 2026-27' ? 'selected' : ''}>FY 2026-27</option>
+                        <option ${activePeriod === 'FY 2025-26' ? 'selected' : ''}>FY 2025-26</option>
+                    </select>
+                `;
+            } else {
+                periodContainer.innerHTML = `
+                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Report period</label>
+                    <div class="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-medium text-slate-500 flex items-center gap-1.5 cursor-not-allowed">
+                        <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Current snapshot — no date filter
+                    </div>
+                `;
+            }
+
+            // Toggle secondary buttons
+            document.getElementById('modalExportBtn').classList.toggle('hidden', !generated);
+            document.getElementById('modalPrintBtn').classList.toggle('hidden', !generated);
+            document.getElementById('modalGenerateBtn').innerHTML = `
+                <svg class="w-3.5 h-3.5 text-indigo-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                </svg>
+                ${generated ? 'Regenerate report' : 'Generate report'}
+            `;
+
+            // Modal Preview Body (Empty vs Generated)
+            if (!generated) {
+                body.innerHTML = `
+                    <div class="min-h-[260px] flex flex-col items-center justify-center text-center p-8 rounded-2xl border border-dashed border-slate-200 bg-slate-50/70">
+                        <div class="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-400 mb-3 shadow-xs">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-semibold text-slate-800">Report preview — Generate to see a sample result.</p>
+                        <p class="text-xs text-slate-500 mt-1">Your generated report will appear here.</p>
+                    </div>
+                `;
+            } else {
+                const kpiCols = r.kpis.length === 4 ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3';
+                body.innerHTML = `
+                    <div class="animate-fade-in space-y-5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-xs font-medium text-slate-500">Showing sample results for <strong class="text-slate-800">Sofdvine</strong> · Period: <strong class="text-slate-800">${r.periodType === 'snapshot' ? 'Live snapshot' : activePeriod}</strong></p>
+                            <span class="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">Generated</span>
+                        </div>
+
+                        <div class="grid ${kpiCols} gap-3">
+                            ${r.kpis.map(k => `
+                                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                                    <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">${k.label}</p>
+                                    <p class="mt-1 text-lg font-bold text-slate-900 tabular-nums">${k.value}</p>
+                                    <p class="text-[11px] font-medium text-emerald-600 mt-0.5">${k.sub}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <div class="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                                        <tr>${r.headers.map(h => `<th class="px-4 py-3 whitespace-nowrap">${h}</th>`).join('')}</tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 text-slate-700">
+                                        ${r.rows.map(row => `
+                                            <tr class="hover:bg-slate-50/80 transition-colors">
+                                                ${row.map((cell, idx) => `<td class="px-4 py-3 whitespace-nowrap ${idx === 0 ? 'font-medium text-slate-900' : 'tabular-nums'}">${cell}</td>`).join('')}
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        function generateActiveReport() {
+            if (!activeReportId) return;
+            const body = document.getElementById('modalBody');
+            const btn = document.getElementById('modalGenerateBtn');
+            btn.disabled = true;
+            btn.classList.add('opacity-70');
+            body.innerHTML = `
+                <div class="min-h-[260px] flex flex-col items-center justify-center text-center p-8">
+                    <div class="w-7 h-7 border-2 border-slate-200 border-t-indigo-600 rounded-full animate-spin mb-3"></div>
+                    <p class="text-xs font-medium text-slate-600">Generating sample preview for Sofdvine…</p>
+                </div>
+            `;
+            setTimeout(() => {
+                btn.disabled = false;
+                btn.classList.remove('opacity-70');
+                generatedState[activeReportId] = true;
+                renderLibrary();
+                renderModalContent();
+            }, 350);
+        }
+
+        function exportActiveCSV() {
+            const r = reports.find(item => item.id === activeReportId);
+            if (!r) return;
+            const csv = [r.headers.join(','), ...r.rows.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `sofdvine-${r.id}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`Exported ${r.title} as CSV.`);
+        }
+
+        let toastTimer;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('hidden');
+            toast.classList.add('flex');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex');
+            }, 2600);
+        }
+
+        // Initial render
+        renderLibrary();
+    </script>
+</body>
+</html>

@@ -123,6 +123,22 @@ export interface BusinessTaxSettings extends Record<string, unknown> {
   show_selling_price_with_tax: boolean
 }
 
+export interface TaxSalesReport {
+  tax_summary: {
+    tax_code: string
+    tax_name: string
+    tax_amount: number
+    snapshot_count: number
+  }[]
+  component_summary: {
+    component_code: string
+    component_name: string
+    jurisdiction: string
+    taxable_amount: number
+    tax_amount: number
+  }[]
+}
+
 export interface ProductTaxAssignmentCreate {
   product_id: string
   tax_profile_id: string
@@ -327,5 +343,11 @@ export const taxApi = {
   cancelSchedule: (businessId: string | null, scheduleId: string) => apiClient.post(`/tax/schedules/${scheduleId}/cancel`, {}, businessParams(businessId)),
   getAssignmentHistory: (businessId: string | null) => apiClient.get<{ items: unknown[] }>('/tax/assignment-history', businessParams(businessId)),
   getMappingHistory: (businessId: string | null) => apiClient.get<{ items: unknown[] }>('/tax/mapping-history', businessParams(businessId)),
-  getSalesReport: (businessId: string | null) => apiClient.get('/tax/reports/sales', businessParams(businessId)),
+  getSalesReport: (businessId: string | null, branchId?: string | null) =>
+    apiClient.get<TaxSalesReport>('/tax/reports/sales', {
+      params: {
+        ...(businessId ? { business_id: businessId } : {}),
+        ...(branchId ? { branch_id: branchId } : {}),
+      },
+    }),
 }

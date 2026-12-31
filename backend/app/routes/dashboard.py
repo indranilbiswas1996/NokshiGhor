@@ -6,11 +6,20 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_business, get_current_user, get_db
+from app.core.dependencies import (
+    get_current_business,
+    get_current_user,
+    get_db,
+    require_module_access,
+)
 from app.services.dashboard_service import get_dashboard_summary
 
 
-router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
+router = APIRouter(
+    prefix="/dashboard",
+    tags=["Dashboard"],
+    dependencies=[Depends(require_module_access("dashboard"))],
+)
 
 
 @router.get("/summary")

@@ -62,14 +62,6 @@ Priority	Topic
 
 
 
-
-
-
-
-
-
-
-
 It needs to be developed across these areas—not just the Product page:
 
 Product setup: Choose a base stock unit (for example, meter), add alternate units (foot, roll), define conversions and permitted decimal precision. For variable-length rolls, support recording each roll’s actual length.

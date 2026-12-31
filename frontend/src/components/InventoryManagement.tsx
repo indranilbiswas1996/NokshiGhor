@@ -11,6 +11,7 @@ import {
 } from '../api/inventory'
 import { productsApi, type ProductImage } from '../api/products'
 import { taxApi } from '../api/tax'
+import type { Branch } from '../api/branch'
 import OpeningStock from './OpeningStock'
 import './InventoryManagement.css'
 
@@ -19,6 +20,8 @@ interface InventoryManagementProps {
   businessId: string | null
   bengali: boolean
   canManageStock: boolean
+  branches: Branch[]
+  onBranchChange: (branchId: string | null) => void
 }
 
 type StatusFilter = 'all' | InventoryStatus
@@ -342,6 +345,8 @@ export default function InventoryManagement({
   businessId,
   bengali,
   canManageStock,
+  branches,
+  onBranchChange,
 }: InventoryManagementProps) {
   const [items, setItems] = useState<InventoryItem[]>([])
   const [summary, setSummary] = useState<InventorySummary>(emptySummary)
@@ -726,8 +731,24 @@ export default function InventoryManagement({
                 type="search"
                 value={searchText}
                 onChange={(event) => setSearchText(event.target.value)}
-                placeholder={bengali ? 'পণ্য, শাখা বা গুদাম খুঁজুন' : 'Search product, branch or warehouse'}
+                placeholder={bengali ? 'পণ্য বা গুদাম খুঁজুন' : 'Search product or warehouse'}
               />
+            </label>
+            <label className="inventory-branch-select">
+              <select
+                value={branchId ?? 'all'}
+                onChange={(event) => onBranchChange(
+                  event.target.value === 'all' ? null : event.target.value,
+                )}
+                aria-label={bengali ? 'শাখা বদলান' : 'Switch branch'}
+              >
+                <option value="all">{bengali ? 'সব শাখা' : 'All branches'}</option>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.branch_name}
+                  </option>
+                ))}
+              </select>
             </label>
             <div
               className="sales-status-tabs inventory-status-tabs"
@@ -812,7 +833,7 @@ export default function InventoryManagement({
             <div className="inventory-report-actions">
               <button type="button" className="inventory-report-button" onClick={downloadExcelCsv} disabled={loading || taxRatesLoading || visibleItems.length === 0}>
                 <Download size={15} />
-                {bengali ? 'Excel CSV' : 'Excel CSV'}
+                {bengali ? 'এক্সেল' : 'Excel'}
               </button>
               <button type="button" className="inventory-report-button" onClick={printPdfReport} disabled={loading || taxRatesLoading || visibleItems.length === 0}>
                 <Printer size={15} />

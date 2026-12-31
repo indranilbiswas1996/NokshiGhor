@@ -1,0 +1,373 @@
+.access-demo-page {
+  display: grid;
+  gap: 16px;
+}
+
+.access-demo-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid color-mix(in srgb, var(--accent, #237b58) 20%, white);
+  border-left: 4px solid var(--accent, #237b58);
+  border-radius: 12px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent, #237b58) 15%, white), white 75%);
+}
+
+.access-demo-heading-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent, #237b58) 12%, white);
+  color: var(--accent, #237b58);
+}
+
+.access-demo-heading > div:last-child {
+  display: grid;
+  gap: 4px;
+}
+
+.access-demo-eyebrow {
+  color: #43856b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.access-demo-heading h1 {
+  margin: 0;
+  color: #21352e;
+  font-size: 22px;
+}
+
+.access-demo-heading p {
+  margin: 0;
+  color: #87958f;
+  font-size: 11px;
+}
+
+.access-demo-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid #f0dfb8;
+  border-radius: 9px;
+  background: #fff9e9;
+  color: #795b20;
+  font-size: 11px;
+}
+
+.access-demo-notice strong {
+  flex: 0 0 auto;
+}
+
+.access-demo-card {
+  overflow: hidden;
+  border: 1px solid #e5ece8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.access-demo-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.access-demo-business,
+.access-demo-role-control {
+  display: grid;
+  gap: 6px;
+  color: #718178;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.access-demo-business-select {
+  display: flex;
+  min-width: 220px;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #dfe8e3;
+  border-radius: 8px;
+  color: #73847b;
+}
+
+.access-demo-business-select select {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #34483e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.access-demo-role-tabs {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #dfe8e3;
+  border-radius: 8px;
+}
+
+.access-demo-role-tabs button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #64766d;
+  font: inherit;
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.access-demo-role-tabs button.active {
+  background: var(--accent, #237b58);
+  color: #fff;
+}
+
+.access-demo-reset {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding: 0 11px;
+  border: 1px solid #dfe8e3;
+  border-radius: 8px;
+  background: #fff;
+  color: #52665c;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.access-demo-reset:hover {
+  border-color: var(--accent, #237b58);
+  color: var(--accent, #237b58);
+}
+
+.access-demo-business-select strong {
+  overflow: hidden;
+  color: #34483e;
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.access-control-save {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 1px solid var(--accent, #237b58);
+  border-radius: 8px;
+  background: var(--accent, #237b58);
+  color: #fff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.access-control-save:disabled {
+  border-color: #dfe8e3;
+  background: #e9efeb;
+  color: #94a29a;
+  cursor: not-allowed;
+}
+
+.access-control-error {
+  padding: 11px 14px;
+  border: 1px solid #f1c7c7;
+  border-radius: 9px;
+  background: #fff2f2;
+  color: #9c3434;
+  font-size: 11px;
+}
+
+.access-control-history .access-demo-table td {
+  color: #566a60;
+  font-size: 10px;
+}
+
+.access-control-history .access-demo-table tbody th {
+  font-size: 10px;
+}
+
+.access-control-history .access-demo-table tbody tr:hover {
+  background: #f8faf8;
+}
+
+.access-demo-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid #edf1ee;
+}
+
+.access-demo-context strong {
+  color: #34483e;
+  font-size: 12px;
+}
+
+.access-demo-context span {
+  color: #87958f;
+  font-size: 10px;
+}
+
+.access-demo-table-wrap {
+  overflow-x: auto;
+}
+
+.access-demo-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.access-demo-table th,
+.access-demo-table td {
+  height: 52px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #edf1ee;
+  text-align: left;
+}
+
+.access-demo-table thead th {
+  height: 38px;
+  background: #f8faf8;
+  color: #73847b;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.access-demo-table thead th:not(:first-child),
+.access-demo-table tbody td {
+  width: 110px;
+  text-align: center;
+}
+
+.access-demo-table tbody th {
+  color: #34483e;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.access-demo-switch {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.access-demo-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.access-demo-switch-track {
+  display: inline-flex;
+  width: 36px;
+  height: 20px;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: #cbd5cf;
+  transition: background-color .15s ease;
+}
+
+.access-demo-switch-track > span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #1f312b33;
+  transition: transform .15s ease;
+}
+
+.access-demo-switch input:checked + .access-demo-switch-track {
+  background: var(--accent, #237b58);
+}
+
+.access-demo-switch input:checked + .access-demo-switch-track > span {
+  transform: translateX(16px);
+}
+
+.access-demo-switch input:focus-visible + .access-demo-switch-track {
+  outline: 2px solid var(--accent, #237b58);
+  outline-offset: 2px;
+}
+
+.access-demo-footnote {
+  margin: 0;
+  padding: 12px 16px;
+  color: #87958f;
+  font-size: 10px;
+}
+
+@media (max-width: 640px) {
+  .access-demo-notice {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .access-demo-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .access-demo-business-select {
+    min-width: 0;
+  }
+
+  .access-demo-role-tabs {
+    width: 100%;
+  }
+
+  .access-demo-role-tabs button {
+    flex: 1;
+    padding: 0 6px;
+  }
+
+  .access-demo-reset {
+    align-self: flex-start;
+    margin-left: 0;
+  }
+
+  .access-control-save {
+    align-self: flex-start;
+    margin-left: 0;
+  }
+
+  .access-demo-context {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+}

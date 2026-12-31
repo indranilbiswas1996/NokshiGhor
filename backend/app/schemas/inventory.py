@@ -63,6 +63,30 @@ class InventoryListResponse(BaseModel):
     summary: InventorySummaryResponse
 
 
+class ProductQrLabelBranchResponse(BaseModel):
+    id: UUID
+    branch_name: str
+
+
+class ProductQrLabelItemResponse(BaseModel):
+    product_id: UUID
+    branch_id: UUID
+    branch_name: str
+    product_name: str
+    sku: str | None
+    barcode: str | None
+    manufacturer_qr: str | None
+    stock_status: Literal["in_stock", "low_stock", "out_of_stock"]
+    input_tax_recoverable_quantity: Decimal
+    input_tax_non_recoverable_quantity: Decimal
+    warehouse_names: list[str] = Field(default_factory=list)
+
+
+class ProductQrLabelListResponse(BaseModel):
+    branches: list[ProductQrLabelBranchResponse]
+    items: list[ProductQrLabelItemResponse]
+
+
 class ProductStockTransactionSourceResponse(BaseModel):
     transaction_id: UUID
     movement_type: str

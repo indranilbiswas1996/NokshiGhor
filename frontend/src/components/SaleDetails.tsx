@@ -9,6 +9,7 @@ interface SaleDetailsProps {
   saleId: string
   branchId: string | null
   canViewProfit: boolean
+  canManageSales: boolean
   onBack: () => void
 }
 
@@ -22,6 +23,7 @@ export default function SaleDetails({
   saleId,
   branchId,
   canViewProfit,
+  canManageSales,
   onBack,
 }: SaleDetailsProps) {
   const [sale, setSale] = useState<Sale | null>(null)
@@ -186,7 +188,7 @@ export default function SaleDetails({
         )}
 
         <div className="sale-details-actions">
-          {sale.sale_status === 'draft' && (
+          {sale.sale_status === 'draft' && canManageSales && (
             <button
               className="invoice-post-button"
               onClick={handlePostSale}

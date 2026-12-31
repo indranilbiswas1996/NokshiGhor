@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_business, get_current_user
+from app.core.dependencies import (
+    get_current_business,
+    get_current_user,
+    require_module_access,
+)
 from app.schemas.purchase import (
     PurchaseDraftRequest,
     PurchaseDraftResponse,
@@ -24,7 +28,11 @@ from app.services.purchase_service import (
     update_purchase_supplier,
 )
 
-router = APIRouter(prefix="/purchases", tags=["Purchases"])
+router = APIRouter(
+    prefix="/purchases",
+    tags=["Purchases"],
+    dependencies=[Depends(require_module_access("purchases"))],
+)
 
 
 @router.get("/references", response_model=PurchaseReferenceResponse)

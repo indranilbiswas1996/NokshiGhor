@@ -240,9 +240,10 @@
 
 .inventory-filters {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
 }
 
@@ -250,7 +251,8 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  width: min(250px, 38vw);
+  width: 180px;
+  flex: 0 0 180px;
   min-height: 34px;
   padding: 0 9px;
   border: 1px solid #dfe8e3;
@@ -269,6 +271,22 @@
   font-size: 11px;
 }
 
+.inventory-branch-select {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 7px;
+  color: #64766d;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.inventory-branch-select select {
+  min-width: 120px;
+  min-height: 34px;
+  cursor: pointer;
+}
+
 .inventory-filters select {
   min-height: 36px;
   padding: 0 9px;
@@ -282,7 +300,8 @@
 
 .inventory-status-tabs {
   max-width: 100%;
-  overflow-x: auto;
+  flex: 0 0 auto;
+  overflow-x: hidden;
   overflow-y: hidden;
   scrollbar-width: thin;
 }
@@ -290,6 +309,11 @@
 .inventory-status-tabs button {
   flex: 0 0 auto;
   white-space: nowrap;
+}
+
+.inventory-status-tabs button {
+  padding-right: 8px;
+  padding-left: 8px;
 }
 
 .inventory-filter-clear {
@@ -322,6 +346,8 @@
 .inventory-view-toggle {
   display: inline-flex;
   flex: 0 0 auto;
+  width: 68px;
+  min-width: 68px;
   align-items: center;
   gap: 3px;
   min-height: 36px;
@@ -891,6 +917,11 @@
   .inventory-search {
     width: 100%;
     flex: 1 1 100%;
+  }
+
+  .inventory-branch-select,
+  .inventory-branch-select select {
+    width: 100%;
   }
 
   .inventory-status-tabs {

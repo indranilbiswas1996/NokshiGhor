@@ -9,6 +9,43 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
+def list_product_qr_labels(
+    db: Session,
+    actor_user_id: str,
+    business_id: str,
+    branch_id: str | None,
+):
+    try:
+        result = db.execute(
+            text("""
+                SELECT public.fn_business_product_qr_labels(
+                    CAST(:actor_user_id AS UUID),
+                    CAST(:business_id AS UUID),
+                    CAST(:branch_id AS UUID)
+                )
+            """),
+            {
+                "actor_user_id": actor_user_id,
+                "business_id": business_id,
+                "branch_id": branch_id,
+            },
+        ).scalar_one()
+        return result
+    except SQLAlchemyError as exc:
+        db.rollback()
+        sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        if sqlstate in {"42501", "P0001"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have access to QR labels for the selected business or branch.",
+            ) from exc
+        logger.exception("Unable to retrieve product QR labels")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to retrieve product QR labels.",
+        ) from exc
+
+
 def list_inventory(
     db: Session,
     actor_user_id: str,
